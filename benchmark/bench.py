@@ -31,11 +31,11 @@ from py_osr.types import Direction, GeoPos
 type Sample = dict[str, object]
 
 CITY_BBOXES: dict[str, tuple[float, float, float, float]] = {
-    # (min_lat, min_lng, max_lat, max_lng)
-    "beijing": (39.85, 116.25, 40.05, 116.55),
-    "shanghai": (30.95, 121.35, 31.35, 121.65),
-    "chengdu": (30.55, 103.95, 30.75, 104.20),
-    "guangzhou": (22.95, 113.25, 23.20, 113.45),
+    # (min_lat, min_lng, max_lat, max_lng) —— 市中心 ~5km 框，保证多数查询可达
+    "beijing": (39.89, 116.37, 39.93, 116.43),
+    "shanghai": (31.20, 121.45, 31.25, 121.51),
+    "chengdu": (30.62, 104.03, 30.68, 104.10),
+    "guangzhou": (23.10, 113.26, 23.16, 113.32),
 }
 
 
