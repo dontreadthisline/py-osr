@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+dist/
+build/
+
+# 工具
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 数据与产物（大文件不入库）
+tests/data/*.pbf
+*.npy
+*.npz
+osr-extract/
+benchmark/results/
+
+# 系统
+.DS_Store
