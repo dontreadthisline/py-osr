@@ -5,20 +5,22 @@
 profile 化成本、时间截断 Dijkstra、GeoJSON 输出），用 Python 原生方式实现：
 
 - **抽取**：`osmium`（pyosmium 4.x）解析 PBF，`numpy` CSR 数组替代 cista vecvec；
+  多进程分片（子进程轻量 + 父进程 C++ 位置索引并行）；
 - **路由**：foot（含室内楼层/电梯）/ wheelchair / bike / car 四个 profile，
-  统一标签模型 + `heapq` Dijkstra；
-- **空间索引**：`scipy.cKDTree` 折线点索引替代 C++ mm_rtree；
-- **服务**：FastAPI + pydantic 严格类型校验；
-- **依赖管理**：uv；**类型检查**：mypy --strict 零错误；**测试**：pytest 39 例。
+  A* + 早停（port of C++ astar.h）；bike 与 car（uturn:false）走数组化快路径
+  （全局出边表 + 预计算边成本）；
+- **空间索引**：稀疏桶网格（纯 numpy）替代 C++ mm_rtree；无 scipy 依赖；
+- **服务**：FastAPI + pydantic 严格类型校验；`--workers` 多进程并行；
+- **依赖管理**：uv；**类型检查**：mypy --strict 零错误；**测试**：pytest 43 例。
 
 ## 快速开始
 
 ```bash
-# 抽取（一次性，China 全量约 30-60 分钟，产出数 GB）
-uv run python -m py_osr extract -i ../osm-data/china-260712.osm.pbf -o ../osm-data/osr-extract
+# 抽取（多进程分片；China 全量实测 ~5.3 分钟，产出 2.5 GB）
+uv run python -m py_osr extract -i ../osm-data/china-260712.osm.pbf -o ../osm-data/osr-extract --shards 6
 
-# 启动服务（构建 KDTree 后监听 8080）
-uv run python -m py_osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080
+# 启动服务（加载 0.5s + 索引 ~17s；--workers N 多进程并行）
+uv run python -m py_osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080 --workers 1
 ```
 
 ## HTTP API
@@ -33,14 +35,15 @@ uv run python -m py_osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8
 | `POST /api/platforms` | `{waypoints:[...], level?}` -> 平台 FeatureCollection |
 | `GET /api/health` | 健康检查 |
 
-profile 取值：`foot` / `wheelchair` / `bike` / `car`；routing 仅支持 `dijkstra`。
+profile 取值：`foot` / `wheelchair` / `bike` / `car`；routing 仅支持 `dijkstra`；
+car 可加 `"uturn": false` 关闭掉头检测（数组化快路径，p50 ~16 ms）。
 
 ## 开发
 
 ```bash
-uv run pytest              # 测试（合成 PBF 端到端）
-uv run mypy --strict src tests  # 类型检查
-uv run python benchmark/bench.py -d <graph 目录> -n 50   # 性能基准
+uv run pytest                   # 测试（合成 PBF 端到端，43 例）
+uv run mypy --strict src tests benchmark  # 类型检查
+uv run python benchmark/bench.py -d <graph 目录> -n 20  # 性能基准
 ```
 
 ## 文档
@@ -59,8 +62,8 @@ src/py_osr/
 ├── spatial.py     # KDTree 折线点索引
 ├── matching.py    # 起终点匹配（port of lookup.h）
 ├── profiles.py    # foot/wheelchair/bike/car 成本模型与邻接展开
-├── dijkstra.py    # 时间截断 Dijkstra（纯函数）
-├── route.py       # 路由编排 + 路径重建
+├── search.py      # A*（字典/数组双实现）+ 全局出边表
+├── route.py       # 路由编排（Router）+ 路径重建
 ├── geojson.py     # GeoJSON pydantic 模型
 ├── api.py         # FastAPI 端点
 └── cli.py         # extract / serve / benchmark 入口

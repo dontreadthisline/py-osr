@@ -20,9 +20,8 @@ from py_osr.geojson import (
     route_to_feature_collection,
 )
 from py_osr.graph import RoutingGraph
-from py_osr.profiles import RoutingProfile, make_profile
-from py_osr.route import RouteLocation, route
-from py_osr.spatial import PointIndex
+from py_osr.profiles import CarProfile, RoutingProfile, make_profile
+from py_osr.route import RouteLocation, Router
 from py_osr.types import Direction, GeoPos, Level
 
 
@@ -44,6 +43,8 @@ class RouteRequest(BaseModel):
     max: int = Field(default=3600, ge=1, le=100_000)
     routing: str = "dijkstra"
     footSpeed: float | None = Field(default=None, gt=0, le=10)
+    uturn: bool = True
+    """car 专用：false 关闭掉头检测（键折叠 -> 数组化快路径）。"""
 
 
 class BboxRequest(BaseModel):
@@ -73,10 +74,9 @@ class ErrorResponse(BaseModel):
 
 @dataclass
 class ServiceState:
-    """服务共享只读状态。"""
+    """服务共享状态（Router 含搜索缓冲，端点内串行复用）。"""
 
-    graph: RoutingGraph
-    index: PointIndex
+    router: Router
 
 
 def _direction_of(name: str) -> Direction:
@@ -90,11 +90,14 @@ def _direction_of(name: str) -> Direction:
             raise HTTPException(status_code=400, detail=msg)
 
 
-def _profile_of(name: str, foot_speed: float | None) -> RoutingProfile:
+def _profile_of(name: str, foot_speed: float | None, uturn: bool = True) -> RoutingProfile:
     try:
-        return make_profile(name, foot_speed)
+        profile = make_profile(name, foot_speed)
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    if isinstance(profile, CarProfile) and not uturn:
+        return CarProfile(uturn=False)
+    return profile
 
 
 def _location(loc: LocationIn) -> RouteLocation:
@@ -113,9 +116,10 @@ def _node_in_bbox(
     )
 
 
-def create_app(graph: RoutingGraph, index: PointIndex) -> FastAPI:
+def create_app(router: Router) -> FastAPI:
     """应用工厂。"""
-    state = ServiceState(graph=graph, index=index)
+    state = ServiceState(router=router)
+    graph = router.graph
     app = FastAPI(title="py-osr", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
@@ -136,11 +140,9 @@ def create_app(graph: RoutingGraph, index: PointIndex) -> FastAPI:
         if req.routing not in ("dijkstra",):
             msg = f"routing algorithm not supported: {req.routing}"
             raise HTTPException(status_code=400, detail=msg)
-        profile = _profile_of(req.profile, req.footSpeed)
+        profile = _profile_of(req.profile, req.footSpeed, req.uturn)
         direction = _direction_of(req.direction)
-        p = route(
-            state.graph,
-            state.index,
+        p = state.router.route(
             profile,
             _location(req.start),
             _location(req.destination),
@@ -149,28 +151,30 @@ def create_app(graph: RoutingGraph, index: PointIndex) -> FastAPI:
         )
         if p is None:
             raise HTTPException(status_code=404, detail="could not find a valid path")
-        return route_to_feature_collection(state.graph, p)
+        return route_to_feature_collection(state.router.graph, p)
 
     @app.post("/api/levels", response_model=list[float])
     def handle_levels(req: BboxRequest) -> list[float]:
         """bbox 内楼层列表（降序）。"""
         min_lng, min_lat, max_lng, max_lat = req.waypoints
-        ways = state.graph.ways_in_bbox(min_lat, min_lng, max_lat, max_lng).tolist()
-        return levels_in_bbox(state.graph, ways)
+        g = state.router.graph
+        ways = g.ways_in_bbox(min_lat, min_lng, max_lat, max_lng).tolist()
+        return levels_in_bbox(g, ways)
 
     @app.post("/api/graph", response_model=GraphFeatureCollection)
     def handle_graph(req: BboxRequest) -> GraphFeatureCollection:
         """bbox 内路由图（边 + way 几何）。"""
         del req.level, req.profile
         min_lng, min_lat, max_lng, max_lat = req.waypoints
-        ways = state.graph.ways_in_bbox(min_lat, min_lng, max_lat, max_lng).tolist()
-        return graph_features(state.graph, ways)
+        g = state.router.graph
+        ways = g.ways_in_bbox(min_lat, min_lng, max_lat, max_lng).tolist()
+        return graph_features(g, ways)
 
     @app.post("/api/platforms", response_model=PlatformFeatureCollection)
     def handle_platforms(req: BboxRequest) -> PlatformFeatureCollection:
         """bbox 内平台。"""
         min_lng, min_lat, max_lng, max_lat = req.waypoints
-        g = state.graph
+        g = state.router.graph
         ways = set(g.ways_in_bbox(min_lat, min_lng, max_lat, max_lng).tolist())
         level = Level.from_float(req.level) if req.level is not None else None
         features = platform_features(g, level)

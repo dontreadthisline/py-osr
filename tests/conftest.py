@@ -8,6 +8,7 @@ from osmium.osm import Location, mutable
 import osmium
 from py_osr.extract import extract
 from py_osr.graph import RoutingGraph
+from py_osr.route import Router
 from py_osr.spatial import PointIndex
 
 PBF_DIR = Path(__file__).parent / "data"
@@ -94,3 +95,9 @@ def graph(graph_dir: Path) -> RoutingGraph:
 def index(graph: RoutingGraph) -> PointIndex:
     """空间索引。"""
     return PointIndex.build(graph)
+
+
+@pytest.fixture(scope="session")
+def router(graph: RoutingGraph, index: PointIndex) -> Router:
+    """路由服务对象（含出边表与搜索缓冲）。"""
+    return Router(graph, index)

@@ -4,16 +4,16 @@ from fastapi.testclient import TestClient
 
 from py_osr.api import create_app
 from py_osr.graph import RoutingGraph
-from py_osr.spatial import PointIndex
+from py_osr.route import Router
 
 
-def _client(graph: RoutingGraph, index: PointIndex) -> TestClient:
-    return TestClient(create_app(graph, index))
+def _client(router: Router) -> TestClient:
+    return TestClient(create_app(router))
 
 
-def test_health(graph: RoutingGraph, index: PointIndex) -> None:
+def test_health(router: Router, graph: RoutingGraph) -> None:
     """/api/health。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.get("/api/health")
         assert r.status_code == 200
         body = r.json()
@@ -21,9 +21,9 @@ def test_health(graph: RoutingGraph, index: PointIndex) -> None:
         assert body["n_ways"] == graph.n_ways
 
 
-def test_route_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
+def test_route_endpoint(router: Router) -> None:
     """/api/route foot。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/route",
             json={
@@ -46,9 +46,9 @@ def test_route_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
         assert {"level", "osm_way_id", "cost", "distance"} <= set(f["properties"])
 
 
-def test_route_endpoint_car_oneway(graph: RoutingGraph, index: PointIndex) -> None:
+def test_route_endpoint_car_oneway(router: Router) -> None:
     """/api/route car 遵守单行道。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/route",
             json={
@@ -63,9 +63,9 @@ def test_route_endpoint_car_oneway(graph: RoutingGraph, index: PointIndex) -> No
         assert 100 not in ids
 
 
-def test_route_not_found(graph: RoutingGraph, index: PointIndex) -> None:
+def test_route_not_found(router: Router) -> None:
     """不可达 -> 404。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/route",
             json={
@@ -78,16 +78,16 @@ def test_route_not_found(graph: RoutingGraph, index: PointIndex) -> None:
         assert r.status_code == 404
 
 
-def test_route_validation_error(graph: RoutingGraph, index: PointIndex) -> None:
+def test_route_validation_error(router: Router) -> None:
     """非法请求体 -> 422。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post("/api/route", json={"start": {"lat": 200.0, "lng": 0.0}})
         assert r.status_code == 422
 
 
-def test_levels_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
+def test_levels_endpoint(router: Router) -> None:
     """/api/levels 返回降序楼层（含室内 1.0）。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/levels",
             json={"waypoints": [116.39, 39.89, 116.46, 39.92]},
@@ -99,9 +99,9 @@ def test_levels_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
         assert 0.0 in levels
 
 
-def test_graph_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
+def test_graph_endpoint(router: Router) -> None:
     """/api/graph 返回边与几何 Feature。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/graph",
             json={"waypoints": [116.39, 39.89, 116.46, 39.92]},
@@ -115,9 +115,9 @@ def test_graph_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
             assert f["properties"]["component"] >= 0
 
 
-def test_platforms_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
+def test_platforms_endpoint(router: Router) -> None:
     """无平台数据时返回空集合。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/platforms",
             json={"waypoints": [116.39, 39.89, 116.46, 39.92]},
@@ -126,9 +126,9 @@ def test_platforms_endpoint(graph: RoutingGraph, index: PointIndex) -> None:
         assert r.json() == {"type": "FeatureCollection", "features": []}
 
 
-def test_unknown_profile(graph: RoutingGraph, index: PointIndex) -> None:
+def test_unknown_profile(router: Router) -> None:
     """未知 profile -> 400。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/route",
             json={
@@ -140,9 +140,9 @@ def test_unknown_profile(graph: RoutingGraph, index: PointIndex) -> None:
         assert r.status_code == 400
 
 
-def test_foot_speed_override(graph: RoutingGraph, index: PointIndex) -> None:
+def test_foot_speed_override(router: Router) -> None:
     """footSpeed 覆盖步行速度。"""
-    with _client(graph, index) as c:
+    with _client(router) as c:
         r = c.post(
             "/api/route",
             json={

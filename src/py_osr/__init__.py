@@ -9,12 +9,14 @@
 """
 
 from py_osr.graph import RoutingGraph
+from py_osr.route import Router
 from py_osr.types import Direction, GeoPos, Level, Profile
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "RoutingGraph",
+    "Router",
     "Direction",
     "GeoPos",
     "Level",

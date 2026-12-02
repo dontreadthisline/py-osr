@@ -14,7 +14,7 @@ Cost.cost 用于搜索（含惩罚），Cost.duration 用于输出（纯旅行�
 
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import Protocol
+from typing import NamedTuple, Protocol
 
 from py_osr.graph import RoutingGraph
 from py_osr.types import INFEASIBLE, Direction, Level, Mode, flip
@@ -35,26 +35,24 @@ class Cost:
     duration: int
 
 
-@dataclass(frozen=True, slots=True)
-class Label:
-    """Dijkstra 标签。"""
+class Label(NamedTuple):
+    """搜索标签（NamedTuple：热路径零 dataclass 分配）。"""
 
     node: int
     state: int
     cost: int
 
 
-@dataclass(frozen=True, slots=True)
-class Neighbor:
-    """一次松弛产生的邻接边。label.cost/duration 为该边的边际成本。"""
+class Edge(NamedTuple):
+    """一次松弛产生的邻接边（边际成本）。from/to 为 way_nodes 内位置。"""
 
-    label: Label
+    node: int
+    state: int
     cost: Cost
     dist: int
     way: int
     from_pos: int
     to_pos: int
-    """from/to 为 way_nodes 内的位置下标。"""
 
 
 class RoutingProfile(Protocol):
@@ -87,7 +85,24 @@ class RoutingProfile(Protocol):
 
     def neighbors(
         self, g: RoutingGraph, label: Label, search_dir: Direction
-    ) -> Iterator[Neighbor]: ...
+    ) -> Iterator[Edge]: ...
+
+    @property
+    def fast_search(self) -> bool:
+        """是否可用节点键数组化搜索（bike 与关闭掉头检测的 car）。"""
+        ...
+
+    def lower_bound(self, dist_m: float) -> float:
+        """A* 可采纳下界：剩余距离至少需要的秒数。"""
+        ...
+
+    def upper_bound(self, dist_m: float) -> float:
+        """早停上界（C++ upper_bound_heuristic）。"""
+        ...
+
+    def way_duration(self, g: RoutingGraph, way: int, dist: int) -> int:
+        """way 行进纯旅行时间（路径重建用）。"""
+        ...
 
 
 def way_pos_in_node(g: RoutingGraph, node: int, way: int, in_way_pos: int) -> int:
@@ -274,7 +289,7 @@ class FootProfile:
 
     def neighbors(
         self, g: RoutingGraph, label: Label, search_dir: Direction
-    ) -> Iterator[Neighbor]:
+    ) -> Iterator[Edge]:
         """展开：沿节点所在 way 前后移动（含电梯楼层分支）。"""
         from_level = Level(label.state)
         ways, positions = g.node_ways(label.node)
@@ -289,8 +304,6 @@ class FootProfile:
                 node_cost = self.node_cost(g, target)
                 if node_cost is None:
                     continue
-                if self.way_cost(g, way, 0, way_dir) is None:
-                    continue
                 dist = g.way_node_dist(way, min(i, to_pos))
                 way_cost = self.way_cost(g, way, dist, way_dir)
                 if way_cost is None:
@@ -298,26 +311,30 @@ class FootProfile:
                 step = Cost(way_cost.cost + node_cost.cost, way_cost.duration + node_cost.duration)
                 if g.node_elevator[target] and can_use_elevator_node(g, target, from_level):
                     for lvl in iter_elevator_levels(g, target):
-                        yield Neighbor(
-                            Label(target, lvl.v, step.cost),
-                            step,
-                            dist,
-                            way,
-                            i,
-                            to_pos,
-                        )
+                        yield Edge(target, lvl.v, step, dist, way, i, to_pos)
                 else:
                     target_level = self.get_target_level(g, target, from_level, way)
                     if target_level is None:
                         continue
-                    yield Neighbor(
-                        Label(target, target_level.v, step.cost),
-                        step,
-                        dist,
-                        way,
-                        i,
-                        to_pos,
-                    )
+                    yield Edge(target, target_level.v, step, dist, way, i, to_pos)
+
+    @property
+    def fast_search(self) -> bool:
+        """foot 需要楼层状态，走字典搜索。"""
+        return False
+
+    def lower_bound(self, dist_m: float) -> float:
+        """dist / (v + 0.1)。"""
+        return dist_m / (self.speed + 0.1)
+
+    def upper_bound(self, dist_m: float) -> float:
+        """dist / (v - 0.2)。"""
+        return dist_m / (self.speed - 0.2)
+
+    def way_duration(self, g: RoutingGraph, way: int, dist: int) -> int:
+        """纯步行时间。"""
+        del way
+        return int(round(dist / self.speed)) if self.speed > 0 else 0
 
 
 # ---------------------------------------------------------------- bike
@@ -335,8 +352,10 @@ class BikeProfile:
         return Mode.BIKE
 
     def label_key(self, label: Label) -> LabelKey:
-        """(节点, 方向)。"""
-        return (label.node, label.state)
+        """(节点, 0)：方向状态不参与自行车成本（C++ bike 邻接不使用 n.dir_），
+        折叠为节点键以进入数组化快路径。"""
+        return (label.node, 0)
+
 
     def _direction_allowed(self, g: RoutingGraph, way: int, way_dir: Direction) -> bool:
         oneway = g.way_oneway_bike[way]
@@ -362,18 +381,16 @@ class BikeProfile:
     def resolve_start_nodes(
         self, g: RoutingGraph, way: int, node: int, level: Level
     ) -> Iterator[Label]:
-        """起点：双向各一个标签。"""
+        """起点：节点键标签。"""
         del way, level
-        yield Label(node, Direction.FORWARD.value, 0)
-        yield Label(node, Direction.BACKWARD.value, 0)
+        yield Label(node, 0, 0)
 
     def resolve_all_nodes(
         self, g: RoutingGraph, node: int, level: Level
     ) -> Iterator[Label]:
-        """终点：双向。"""
+        """终点：节点键标签。"""
         del level
-        yield Label(node, Direction.FORWARD.value, 0)
-        yield Label(node, Direction.BACKWARD.value, 0)
+        yield Label(node, 0, 0)
 
     def is_dest_reachable(
         self, g: RoutingGraph, label: Label, way: int, way_dir: Direction
@@ -384,8 +401,8 @@ class BikeProfile:
 
     def neighbors(
         self, g: RoutingGraph, label: Label, search_dir: Direction
-    ) -> Iterator[Neighbor]:
-        """展开（自行车无掉头惩罚，oneway 由 way_cost 控制）。"""
+    ) -> Iterator[Edge]:
+        """展开（oneway 由 way_cost 控制；节点键折叠后 state 恒 0）。"""
         ways, positions = g.node_ways(label.node)
         for way, i in zip(ways.tolist(), positions.tolist(), strict=True):
             nodes = g.way_nodes(way)
@@ -402,15 +419,33 @@ class BikeProfile:
                 way_cost = self.way_cost(g, way, dist, way_dir)
                 if way_cost is None:
                     continue
-                step = Cost(way_cost.cost + node_cost.cost, way_cost.duration + node_cost.duration)
-                yield Neighbor(
-                    Label(target, way_dir.value, step.cost),
-                    step,
+                yield Edge(
+                    target,
+                    0,
+                    Cost(way_cost.cost + node_cost.cost, way_cost.duration + node_cost.duration),
                     dist,
                     way,
                     i,
                     to_pos,
                 )
+
+    @property
+    def fast_search(self) -> bool:
+        """节点键数组化快路径。"""
+        return True
+
+    def lower_bound(self, dist_m: float) -> float:
+        """dist / (v + 0.5)。"""
+        return dist_m / (self.speed + 0.5)
+
+    def upper_bound(self, dist_m: float) -> float:
+        """dist / (v - 0.7)。"""
+        return dist_m / (self.speed - 0.7)
+
+    def way_duration(self, g: RoutingGraph, way: int, dist: int) -> int:
+        """纯骑行时间。"""
+        del way
+        return int(round(dist / self.speed)) if self.speed > 0 else 0
 
 
 # ---------------------------------------------------------------- car
@@ -418,9 +453,14 @@ class BikeProfile:
 
 @dataclass(frozen=True)
 class CarProfile:
-    """小汽车：限速 + 目的地惩罚 + 掉头惩罚。"""
+    """小汽车：限速 + 目的地惩罚 + 掉头惩罚。
+
+    uturn=False 时关闭掉头检测（label 折叠为节点键，走数组化快路径）；
+    路径仍然合法，只是不再对掉头加 120s 惩罚。
+    """
 
     uturn_penalty: int = UTURN_PENALTY_CAR
+    uturn: bool = True
 
     @property
     def mode(self) -> Mode:
@@ -428,7 +468,7 @@ class CarProfile:
         return Mode.CAR
 
     def label_key(self, label: Label) -> LabelKey:
-        """(节点, way_pos*2+dir)。"""
+        """(节点, way_pos*2+dir)；uturn=False 时恒 0（节点键折叠）。"""
         return (label.node, label.state)
 
     def _direction_allowed(self, g: RoutingGraph, way: int, way_dir: Direction) -> bool:
@@ -453,8 +493,11 @@ class CarProfile:
     def resolve_start_nodes(
         self, g: RoutingGraph, way: int, node: int, level: Level
     ) -> Iterator[Label]:
-        """起点：匹配 way 的双向标签。"""
+        """起点：匹配 way 的双向标签（uturn=False 时折叠为节点键）。"""
         del level
+        if not self.uturn:
+            yield Label(node, 0, 0)
+            return
         ways, _ = g.node_ways(node)
         for i, w in enumerate(ways.tolist()):
             if w == way:
@@ -464,8 +507,11 @@ class CarProfile:
     def resolve_all_nodes(
         self, g: RoutingGraph, node: int, level: Level
     ) -> Iterator[Label]:
-        """终点：全部 (way_pos, dir)。"""
+        """终点：全部 (way_pos, dir)（uturn=False 时折叠为节点键）。"""
         del level
+        if not self.uturn:
+            yield Label(node, 0, 0)
+            return
         ways, _ = g.node_ways(node)
         for i in range(len(ways)):
             yield Label(node, i * 2 + Direction.FORWARD.value, 0)
@@ -480,8 +526,11 @@ class CarProfile:
 
     def neighbors(
         self, g: RoutingGraph, label: Label, search_dir: Direction
-    ) -> Iterator[Neighbor]:
-        """展开（含掉头惩罚）。"""
+    ) -> Iterator[Edge]:
+        """展开（uturn=True 含掉头惩罚；uturn=False 节点键折叠）。"""
+        if not self.uturn:
+            yield from self._neighbors_node_keyed(g, label, search_dir)
+            return
         arrive_way_pos, arrive_dir_v = divmod(label.state, 2)
         arrive_dir = Direction(arrive_dir_v)
         ways, positions = g.node_ways(label.node)
@@ -507,14 +556,63 @@ class CarProfile:
                 cost = way_cost.cost + node_cost.cost
                 if is_uturn:
                     cost += self.uturn_penalty
-                yield Neighbor(
-                    Label(target, target_state, cost),
+                yield Edge(
+                    target,
+                    target_state,
                     Cost(cost, way_cost.duration + node_cost.duration),
                     dist,
                     way,
                     i,
                     to_pos,
                 )
+
+    def _neighbors_node_keyed(
+        self, g: RoutingGraph, label: Label, search_dir: Direction
+    ) -> Iterator[Edge]:
+        """uturn=False 的展开：节点键（与快路径 EdgeTable 同语义）。"""
+        ways, positions = g.node_ways(label.node)
+        for way, i in zip(ways.tolist(), positions.tolist(), strict=True):
+            nodes = g.way_nodes(way)
+            k = len(nodes)
+            for base, to_pos in ((Direction.BACKWARD, i - 1), (Direction.FORWARD, i + 1)):
+                if to_pos < 0 or to_pos >= k:
+                    continue
+                way_dir = flip(search_dir, base)
+                target = int(nodes[to_pos])
+                node_cost = self.node_cost(g, target)
+                if node_cost is None:
+                    continue
+                dist = g.way_node_dist(way, min(i, to_pos))
+                way_cost = self.way_cost(g, way, dist, way_dir)
+                if way_cost is None:
+                    continue
+                yield Edge(
+                    target,
+                    0,
+                    Cost(way_cost.cost + node_cost.cost, way_cost.duration + node_cost.duration),
+                    dist,
+                    way,
+                    i,
+                    to_pos,
+                )
+
+    @property
+    def fast_search(self) -> bool:
+        """uturn=False 时启用数组化快路径。"""
+        return not self.uturn
+
+    def lower_bound(self, dist_m: float) -> float:
+        """3.6 / 130 * dist（130 km/h 上界）。"""
+        return (3.6 / 130.0) * dist_m
+
+    def upper_bound(self, dist_m: float) -> float:
+        """3.6 / 15 * dist。"""
+        return (3.6 / 15.0) * dist_m
+
+    def way_duration(self, g: RoutingGraph, way: int, dist: int) -> int:
+        """纯行驶时间（限速，不含目的地惩罚）。"""
+        kmh = int(g.way_speed_kmh[way])
+        return int(round(dist * 3.6 / kmh)) if kmh > 0 else 0
 
 
 def make_profile(profile: str, foot_speed: float | None = None) -> RoutingProfile:

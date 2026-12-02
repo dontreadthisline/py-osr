@@ -24,7 +24,7 @@ from fastapi import FastAPI
 from py_osr.api import create_app
 from py_osr.graph import RoutingGraph
 from py_osr.profiles import make_profile
-from py_osr.route import RouteLocation, route
+from py_osr.route import RouteLocation, Router
 from py_osr.spatial import PointIndex
 from py_osr.types import Direction, GeoPos
 
@@ -79,18 +79,22 @@ def _random_pairs(graph: RoutingGraph, bbox: tuple[float, float, float, float], 
 
 
 def bench_routes(
-    graph: RoutingGraph, index: PointIndex, profile_name: str, pairs: list[tuple[GeoPos, GeoPos]]
+    router: Router, profile_name: str, pairs: list[tuple[GeoPos, GeoPos]], uturn: bool = True
 ) -> Sample:
     """路由延迟（直调，无 HTTP）。"""
-    profile = make_profile(profile_name)
+    profile = make_profile(profile_name) if uturn or profile_name != "car" else make_profile("car")
+    if profile_name == "car" and not uturn:
+        from py_osr.profiles import CarProfile
+
+        profile = CarProfile(uturn=False)
     latencies: list[float] = []
     found = 0
     costs: list[int] = []
     dists: list[float] = []
     for a, b in pairs:
         t0 = time.perf_counter()
-        p = route(
-            graph, index, profile,
+        p = router.route(
+            profile,
             RouteLocation(pos=a), RouteLocation(pos=b),
             max_cost=7200, direction=Direction.FORWARD,
         )
@@ -185,21 +189,29 @@ def run(data_dir: Path, n: int, city: str, http_n: int, out: Path | None) -> dic
 
     t0 = time.perf_counter()
     index = PointIndex.build(graph)
+    t_index = time.perf_counter() - t0
+    t0 = time.perf_counter()
+    router = Router(graph, index)
+    t_edges = time.perf_counter() - t0
     result["spatial_index"] = {
-        "build_time_s": round(time.perf_counter() - t0, 3),
-        "points": int(len(index.point_way)),
+        "build_time_s": round(t_index, 3),
+        "points": int(len(index.point_ids)),
+        "edge_table_build_time_s": round(t_edges, 3),
         "rss_after_index_mb": round(_rss_mb(), 1),
     }
 
     bbox = CITY_BBOXES[city]
     pairs = _random_pairs(graph, bbox, n)
     result["route"] = [
-        bench_routes(graph, index, name, pairs) for name in ("foot", "bike", "car")
+        bench_routes(router, name, pairs) for name in ("foot", "bike", "car")
+    ]
+    result["route_no_uturn"] = [
+        bench_routes(router, "car", pairs, uturn=False)
     ]
     result["bbox"] = bench_bbox_endpoints(graph, bbox)
 
     if http_n > 0:
-        app = create_app(graph, index)
+        app = create_app(router)
         result["http"] = [bench_http(app, pairs[:http_n], "foot")]
 
     result["rss_final_mb"] = round(_rss_mb(), 1)

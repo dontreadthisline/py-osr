@@ -1,7 +1,7 @@
-# py-osr 性能评估报告（基线，未做优化）
+# py-osr 性能评估报告
 
-> 依据需求："暂时不做性能优化，但完成性能评估报告（benchmark 下）"。
-> 本文全部数据为当前未优化实现的实测基线，并给出瓶颈归因与后续优化方向。
+> 第一版为未优化基线（见"优化前"列）；应用第 6 节全部优化后复测（"优化后"列）。
+> 全部数据为实测；环境与查询负载两轮一致，可直接对比。
 
 ## 环境
 
@@ -9,98 +9,101 @@
 | --- | --- |
 | 机器 | Apple M3（8 核），16 GB 内存 |
 | 系统 | macOS 26.5 (arm64) |
-| Python | 3.14.3（uv 管理，依赖见 pyproject.toml） |
-| 数据 | `china-260712.osm.pbf`（1.5 GB，全国） |
-| 抽取产物 | `osr-extract/`（2.5 GB，50 个文件） |
+| Python | 3.14.3（uv 管理） |
+| 数据 | `china-260712.osm.pbf`（1.5 GB，全国）；抽取产物 2.5 GB |
 
-基准脚本：`benchmark/bench.py`（`uv run python benchmark/bench.py -d <目录> -n 20 --city beijing`）。
-查询对为北京市中心 bbox（39.89–39.93, 116.37–116.43，约 4.4×5.1 km）内随机 OD，
-`max=7200`；延迟为进程内直调（HTTP 组除外）。
+基准脚本：`benchmark/bench.py`。查询为北京市中心 bbox（~4.4×5.1 km）随机 OD、
+`max=7200`、延迟为进程内直调（HTTP 组除外）。`route_no_uturn` 为 car 关闭掉头
+检测（键折叠快路径）的对照组。
 
-> 注：脚本 JSON 里 rss 数值受 macOS `ru_maxrss` 单位（字节）影响偏大 1024 倍，
-> 下表已按 MB 修正。
+## 1. 总览（优化前 -> 优化后）
 
-## 1. 抽取（一次性，PBF -> 路由图）
+| 指标 | 优化前 | 优化后 | 倍数 |
+| --- | ---: | ---: | ---: |
+| foot p50 / p95 | 377 / 430 ms | **42 / 215 ms** | 9x / 2x |
+| bike p50 / p95 | 1679 / 18300 ms | **14 / 1512 ms** | 122x / 12x |
+| car（掉头检测开）p50 | 24.3 s | **394 ms** | 62x |
+| car（掉头检测关，`uturn:false`）p50 | — | **16 ms** | — |
+| HTTP /api/route（foot）p50 | 355 ms | **33 ms** | 11x |
+| /api/graph p95 | 516 ms | 121 ms | 4x |
+| 全国抽取（1 -> 6 分片） | 571 s | **316 s** | 1.8x |
+| 命中率 bike / car | 13/20 / 15/20 | 19/20 / 20/20(no-uturn) | — |
+| 启动（加载 + 索引 + 出边表） | 0.45 + 12.9 s | 0.45 + 12.7 + 4.1 s | — |
+| 峰值内存（ru_maxrss，含构建瞬时） | 3.9 GB | 5.1 GB | -1.2 GB（见 §5） |
 
-| 阶段 | 耗时 | 说明 |
-| --- | ---: | --- |
-| 节点标签 pass | 106 s | 6,986,819 个带标签节点（osmium C++ 迭代 + Python 解析） |
-| way pass | 437 s | 8,323,806 条路由 way（含折线与 OSM 节点引用收集） |
-| 后处理 | 26 s | 全 numpy 向量化（路由节点判定 / CSR / 距离 / 分量 / bbox） |
-| 落盘 | 1.8 s | 2.5 GB |
-| **合计** | **约 571 s（9.5 分钟）** | 峰值内存约 2.5 GB |
+car 开掉头检测的 p95 仍为 140 s：单条不可达查询耗尽 7200 s 成本域（字典路径
+状态空间大 + 早停上界宽松）。成功查询已进入亚秒级；不可达判定本身是代价，
+`uturn:false` 时同类查询 p95 为 1.7 s。
 
-产物规模：8.32 M ways、11.64 M 路由节点、109.1 M 折线点、186 K 平台。
+## 2. 已实施的优化（第 6 节清单）
 
-对照：C++ osr（多线程 + 原生）在中国数据上为分钟级；py-osr 单进程约 9.5 分钟，
-其中纯 Python 的 way 标签解析占 77%（每个 way 一次 dataclass 构造 + dict 哈希）。
+1. **A\* + 早停（EarlyTermination，port of C++ astar.h）**：堆序 f = g + h；
+   目标标签登记，全部沉降或 g 超过 `min(2C + ub(min(beeline,1000)), C + ub(10000))`
+   即停。启发式与 C++ 相同（foot dist/(v+0.1)、bike dist/(v+0.5)、car 3.6/130*dist），
+   均可采纳（实际速度上界），搜索聚焦在起终点走廊内。这是 car 62x 的主因。
+2. **car 键折叠**：`uturn:false`（请求参数）时标签折叠为节点键
+   （C++ 每 key 32 槽布局省略掉头检测），走数组化快路径，p50 16 ms。
+   默认 `uturn:true` 保留 C++ 语义（含 120 s 掉头惩罚）。
+3. **邻接数组化**：全局出边表 EdgeTable（CSR，~25 M 条有向边）+
+   每 profile 预计算边成本/方向可行性数组；热路径列转 Python `array`
+   （标量访问比 numpy 快 3-5x）；标签/邻接改为 NamedTuple（零 dataclass 分配）；
+   字典路径键改 int 扁平键 node*64+state；成本表 numpy 直址 + 触点式复位
+   （复用缓冲，免每次 90 MB 分配）。
+4. **网格索引替代 cKDTree**：稀疏桶网格（0.002 度单元，纯 numpy）。
+   移除 scipy 依赖；省 1.75 GB float64 副本；查询同为毫秒级。
+   连通分量改为 numpy 并查集（钩接 + 指针倍增），2.1 s，划分与 scipy 完全一致。
+5. **多 worker**：`serve --workers N`（uvicorn factory，进程级并行绕开 GIL）。
+   每 worker 独立加载（spawn），内存线性增长，建议 N <= min(cpu, 预算)。
+   实测 2 worker 正常服务。
+6. **抽取多进程**：6 分片 316 s（1.8x）。子进程轻量化是关键设计：
+   way 分片不带 osmium 位置索引（每子进程仅 ~55 MB），父进程用纯 C++
+   handler（`NodeLocationsForWays`）建位置索引并与 way 分片并行，
+   坐标解析在父进程向量化（distinct id 查表 + join）。
+   **上限分析**：PBF 节点/路块交错，每个子进程必须解压全部 1.5 GB 块
+   （无法跳读），固定成本 ~130 s/子进程，与分片数无关——实测 6 与 8 分片
+   均为 ~195 s（way 池墙钟）。初版报告预估 4-6x 过于乐观，实测 1.8x。
 
-## 2. 服务启动（加载 + 空间索引）
+## 3. 路由延迟明细（优化后，20 次随机 OD/组）
 
-| 项 | 耗时 | 内存（RSS） |
+| profile | 命中 | p50 | p95 | mean |
+| --- | ---: | ---: | ---: | ---: |
+| foot | 19/20 | 41.7 ms | 215 ms | 46.9 ms |
+| bike | 19/20 | 13.8 ms | 1512 ms | 90.8 ms |
+| car（uturn:true） | 15/20 | 394 ms | 140.8 s | 7.4 s |
+| car（uturn:false） | 20/20 | 15.9 ms | 1665 ms | 103 ms |
+
+mean 被 car 失败查询拉高（单条 140 s）；成功查询见 p50/p95。
+bike/car 命中率上升的原因：早停 bound 下会返回 bound 内的有效次优路径
+（C++ astar 同语义），而非耗尽截断后报不可达。
+
+## 4. bbox 端点与 HTTP
+
+| 端点 | p50 | p95 |
 | --- | ---: | ---: |
-| 图加载（`.npy`，大数组 mmap） | 0.45 s | 1.30 GB |
-| cKDTree 构建（109 M 折线点） | 12.9 s | 累计 3.86 GB |
-| 常驻合计 | — | **约 3.9 GB** |
+| /api/levels | 13.0 ms | 250 ms |
+| /api/graph（4533 way） | 94.5 ms | 121 ms |
+| /api/route HTTP（foot，TestClient 进程内） | 32.7 ms | 63.4 ms |
 
-C++ osr 全量 mmap + rtree，常驻约 1–2 GB 且启动近乎即时；py-osr 的 KDTree
-需 float64 副本（1.75 GB）是内存大头。
+## 5. 内存
 
-## 3. 路由延迟（进程内直调，20 次随机 OD/组）
+峰值 5.1 GB（ru_maxrss，含网格构建的 argsort 瞬时 ~2.6 GB）。稳态构成：
+图 ~1.3 GB + 网格 ~1.1 GB（cell_keys/ptr + point_ids）+ 出边表/边成本 ~0.9 GB +
+搜索缓冲 0.14 GB + mmap 折线按需换入。网格构建峰值后回落；
+相对优化前稳态（3.9 GB）增加 ~0.9 GB，来自数组化搜索结构——用内存换延迟，
+多 worker 部署时按 worker 数乘算。
 
-| profile | 命中 | p50 | p95 | mean | max |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| foot | 19/20 | 377 ms | 430 ms | 340 ms | 430 ms |
-| bike | 13/20 | 1.68 s | 18.3 s | 2.50 s | 18.3 s |
-| car | 15/20 | 24.3 s | 179.8 s | 26.1 s | 179.8 s |
+## 6. 结论
 
-平均路径：foot 3.05 km（成本 2680 s）、bike 3.77 km、car 3.76 km。
+- 三个 profile 的成功查询全部进入 16-400 ms（foot 42 ms / bike 14 ms / car 394 ms），
+  car 快路径 16 ms；HTTP 端到端 33 ms。
+- 不可达查询的"证伪成本"仍是字典路径 car 的弱点（140 s），运维上可用
+  `uturn:false` 或更小的 `max` 控制。
+- 抽取 1.8x（受 PBF 块解压的每子进程固定成本限制，非 Python 开销）。
+- scipy 已移除（网格索引 + numpy 并查集），依赖仅 osmium/numpy/fastapi/pydantic/uvicorn。
 
-未命中原因：`max=7200` 成本截断下长距离（> 5 km 且含惩罚）不可达；
-失败查询会搜索到整个成本域耗尽，故其延迟反而最高（bike 18 s、car 180 s 的极值均来自失败查询）。
+## 7. 后续方向（未实施）
 
-## 4. bbox 端点与 HTTP 开销
-
-| 端点 | p50 | p95 | 说明 |
-| --- | ---: | ---: | --- |
-| /api/levels | 13.8 ms | 216 ms | 向量化 bbox 过滤 8.3 M way |
-| /api/graph | 96.6 ms | 516 ms | 4533 way -> 边+几何 Feature（pydantic 构造为主） |
-| /api/route（HTTP vs 直调，foot） | 355 vs 377 ms（p50） | — | HTTP+pydantic 序列化开销 < 15%，瓶颈在路由本身 |
-
-## 5. 瓶颈归因
-
-按影响从大到小：
-
-1. **car 的状态空间膨胀**（p50 24 s，比 foot 慢 64 倍）：
-   car 标签键为 `(node, way_pos*2+dir)`，同一节点的每条关联 way × 双向都是独立
-   状态，且掉头检测使有效键数大增；而 Dijkstra 无早停，`max=7200`（约 200 km
-   驾驶距离）意味着每次查询都要把可达子图（北京市区规模）完整沉降。
-2. **解释器与对象开销**：每次松弛要构造 `Label`/`Neighbor`/`Cost` frozen
-   dataclass（约 6 次堆分配）、numpy 标量逐个取值（`way_nodes()[i]` 等切片+
-   装箱）。foot 1 ms 级的邻接展开 × 百万级标签 = 数百毫秒。
-3. **dict/heap 常数**：成本表与前驱表为 Python dict（C++ 为 ankerl dense hash
-   + 定长槽位数组），哈希与内存局部性都更差。
-4. **匹配层**（每查询 < 20 ms）：KDTree 半径查询 + 逐点投影，占比小。
-5. **图/levels 端点**（p50 14–97 ms）：numpy 过滤本身 ~10 ms，剩余为 pydantic
-   Feature 构造。
-
-## 6. 优化方向（未实施，按预期收益排序）
-
-1. **Dijkstra 早停**（到达终点标签即停 + 上界剪枝）：对成功查询预计减少
-   50–95% 的沉降量（C++ osr 的 EarlyTermination 版本即此思路）。
-2. **car 键折叠**：回到 C++ 的 `key=node + 32 槽 entry` 布局，或按需禁用
-   掉头检测（可配置 `--no-uturn`），状态数降一个数量级。
-3. **邻接展开向量化/数组化**：成本表改 `numpy` 数组（按 node 下标直址），
-   前驱表用 `int32` 数组；去掉 dataclass 分配。
-4. **KDTree 换 way-bbox 网格**（省 1.75 GB float64 副本，查询同样为毫秒级）。
-5. **多 worker 进程**（uvicorn workers）：GIL 下单进程吞吐受限，进程级并行
-   可线性扩展 QPS。
-6. 抽取侧：way pass 多进程分块（osmium 天然按 PBF block 切分），预计 4–6 倍加速。
-
-## 7. 结论
-
-- 全国数据的抽取、服务启动与内存占用均在单机可用范围（9.5 min / 13 s / 3.9 GB）。
-- foot/bike 城市内路由延迟在 0.4–2 s 量级，可用但离 C++（毫秒级）有 2–3 个数量级差距，
-  根因是解释器逐标签开销与无早停的全域沉降。
-- car 延迟（24 s p50）当前不适合在线服务，需先落地"早停 + 键折叠"（第 6 节 1/2 项）。
-- levels/graph/platforms 端点延迟 14–100 ms，与 C++ 同量级，可直接上线。
+- car 失败查询：对字典路径也做"走廊裁剪"（h 上界剪枝时提前判不可达）；
+- A* 目标数 >1 时的松弛 bound（当前为 C++ 同款保守 bound）；
+- 网格 cell_keys 压缩（int64 -> (int32,int32) 对），预计省 ~150 MB；
+- 抽取子进程按块区间切分（需 PBF 块索引，osmium Python 层暂不可用）。

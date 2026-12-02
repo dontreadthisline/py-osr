@@ -36,21 +36,42 @@
 
 - turn restriction（关系型转向限制）与 conditional restriction；
 - bus / railway / ferry / HGV profile（含其 way 属性与成本）；
-- A* / 双向 Dijkstra（`routing` 参数仅接受 `dijkstra`）；
+- 双向 Dijkstra（`routing` 参数仅接受 `dijkstra`；A* + 早停已实现）；
 - elevation（高程存储与成本）、map matching、sharing mobility、
-  timezone / 低排放区、blocked nodes、Dijkstra 早停；
+  timezone / 低排放区、blocked nodes；
 - 静态文件服务（osr-backend 的 `-s web`；py-osr 专注 API）。
+
+### 为什么 turn restriction / conditional 未迁移
+
+- turn restriction 需要第三个 relation pass（from/via/to 成员解析到内部索引）、
+  按 via 节点的 CSR 限制表、以及邻接展开中的逐边检查（含 only/no 语义与
+  方向翻转）。这是抽取 + 路由两侧各数百行的独立子系统；
+- conditional restriction 还需要条件表达式解析器（日期/时间/时段）、
+  timezone 关系装配与运行时求值——依赖整个 osm_areas/timezone 机制；
+- 两者是路径质量/覆盖面问题而非性能问题，作为后续独立工作项
+  （C++ 侧参考：extract.cc 的 restriction_relation、ways.h 的 is_restricted）。
 
 ## 工程差异
 
 | C++ osr | py-osr |
 | --- | --- |
 | cista vecvec / mmap / bitvec | numpy CSR 数组 + `.npy` 落盘（大数组 mmap） |
-| mm_rtree（way bbox） | scipy cKDTree（折线点）+ 向量化 bbox 过滤 |
-| boost::beast HTTP | FastAPI + uvicorn（handler 进线程池） |
+| mm_rtree（way bbox） | 稀疏桶网格（纯 numpy）+ 向量化 bbox 过滤 |
+| boost::beast HTTP | FastAPI + uvicorn（handler 进线程池；`--workers` 进程级并行） |
 | boost::json | pydantic v2（严格类型，无 dict[str, Any]） |
 | 模板化 profile（编译期） | Protocol + frozen dataclass（运行期） |
-| 多线程抽取 | 单线程抽取 + numpy 向量化后处理 |
+| 多线程抽取 | 多进程分片（way 轻量子进程 + 父进程 C++ 位置索引）+ numpy 向量化后处理 |
+| ankerl hash + 32 槽 entry | int 扁平键字典（foot/uturn:car）/ numpy 直址成本表（bike/no-uturn:car） |
+| dial 桶队列 | heapq（f = g + h，A*） |
+
+### 搜索实现（对应 C++ astar.h）
+
+- A* 堆序 f = g + h；目标标签登记 + 早停 bound
+  `min(2C + ub(min(beeline,1000)), C + ub(10000))`（与 C++ EarlyTermination 相同）；
+- 启发式下界与 C++ 相同且可采纳：foot dist/(v+0.1)、bike dist/(v+0.5)、car 3.6/130*dist；
+- bike 标签折叠为节点键（C++ bike 邻接不使用 n.dir_，方向状态不参与成本）；
+- car `uturn:false`（API 请求参数）折叠为节点键走数组化快路径；
+  `uturn:true`（默认）保留 (way_pos, dir) 槽位语义与 120 s 掉头惩罚。
 
 ## 类型与风格约束
 
