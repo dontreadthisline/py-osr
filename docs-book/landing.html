@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>不建图的路由 — py-osr</title>
+<meta name="description" content="基于 OSM PBF 的多 profile 路由服务设计之书：路即数据、成本即函数、截断即语义。被真实全国路网与基准对账验证的设计推理。">
+<style>
+:root {
+  --ink: #1c2b2d; --dim: #5f7072; --faint: #9aa8a9;
+  --accent: #0e6b5c; --accent-deep: #0a5246; --signal: #c2410c;
+  --panel: #eef4f2; --border: rgba(14,107,92,.18);
+  --paper: #faf9f6;
+  --serif: "Noto Serif SC","Songti SC","STSong",Georgia,serif;
+  --kai: "Kaiti SC","STKaiti",KaiTi,"Xingkai SC",serif;
+  --sans: -apple-system,"PingFang SC","Noto Sans SC",sans-serif;
+  --mono: ui-monospace,"SF Mono",Menlo,monospace;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body { background: var(--paper); color: var(--ink); font-family: var(--sans); line-height: 1.9; }
+.wrap { max-width: 1000px; margin: 0 auto; padding: 0 28px; }
+a { color: var(--accent); text-decoration: none; }
+a:hover { color: var(--accent-deep); }
+
+/* ---------- nav ---------- */
+nav { position: fixed; top: 0; left: 0; right: 0; z-index: 10;
+  background: rgba(250,249,246,.93); backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border); }
+nav .bar { max-width: 1000px; margin: 0 auto; padding: 12px 28px;
+  display: flex; align-items: baseline; gap: 18px; }
+nav .brand { font-family: var(--kai); font-size: 21px; color: var(--ink); }
+nav .brand b { color: var(--accent); font-weight: 600; }
+nav .links { margin-left: auto; display: flex; gap: 22px; font-size: 13.5px; }
+nav .links a { color: var(--dim); }
+nav .links a:hover { color: var(--accent); }
+
+/* ---------- hero ---------- */
+.screen { min-height: 100vh; display: flex; flex-direction: column;
+  justify-content: center; padding: 96px 0 56px; position: relative; }
+.hero { text-align: center; position: relative; }
+.roadfield { position: absolute; inset: 0; pointer-events: none; opacity: .5; }
+.hero .kicker { font: 500 13.5px var(--mono); color: var(--accent);
+  letter-spacing: 4px; margin-bottom: 26px; }
+.hero h1 { font-family: var(--kai); font-weight: 500; font-size: 64px;
+  line-height: 1.25; letter-spacing: 2px; }
+.hero h1 .fade { color: var(--faint); }
+.hero .sub { margin: 22px auto 0; font-size: 18.5px; color: var(--dim);
+  max-width: 620px; }
+.hero .thesis { margin: 44px auto 0; max-width: 720px;
+  font-family: var(--serif); font-size: 17.5px; line-height: 2.2;
+  border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+  padding: 26px 14px; text-align: left; }
+.hero .thesis b { color: var(--accent); font-weight: 600; }
+.hero .thesis .mark { color: var(--signal); font-weight: 600; }
+.hero .cta { margin-top: 68px; display: flex; gap: 16px 40px;
+  justify-content: center; align-items: baseline; flex-wrap: wrap; }
+.cta-link { font-family: var(--serif); font-style: italic; font-size: 18px;
+  color: var(--ink); border-bottom: 1px solid var(--ink); padding-bottom: 2px;
+  transition: border-color .2s, color .2s; }
+.cta-link:hover { border-bottom-color: transparent; color: var(--accent-deep); }
+.cta-link .arr { font-style: normal; font-family: var(--mono);
+  font-size: 14px; margin-left: 5px; color: var(--accent); }
+
+/* ---------- 洞见屏 ---------- */
+.insight { padding: 110px 0; }
+.insight h2, .chapters h2 { font-family: var(--serif); font-size: 33px;
+  font-weight: 600; text-align: center; margin-bottom: 14px; }
+.insight .lead, .chapters .lead { text-align: center; color: var(--dim);
+  font-size: 15.5px; margin-bottom: 52px; }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 0; }
+.paradigm { padding: 36px 34px; border-top: 1px solid var(--border); }
+.paradigm:first-child { border-right: 1px solid var(--border); }
+.paradigm .n { font: 600 12.5px var(--mono); color: var(--signal);
+  letter-spacing: 2px; }
+.paradigm .t { font-family: var(--serif); font-size: 23.5px; font-weight: 600;
+  margin: 8px 0 6px; }
+.paradigm .s { color: var(--dim); font-size: 14.5px; margin-bottom: 26px; }
+.paradigm .v { display: flex; align-items: center; justify-content: center;
+  min-height: 190px; }
+@media (max-width: 820px) {
+  .duo { grid-template-columns: 1fr; }
+  .paradigm:first-child { border-right: none; }
+  .hero h1 { font-size: 44px; }
+}
+
+/* ---------- 章节屏 ---------- */
+.chapters { padding: 110px 0 90px; }
+.route { margin: 0 auto; width: 100%; max-width: 780px; display: block; }
+.chap-list { max-width: 720px; margin: 30px auto 0; }
+.chap { display: flex; align-items: baseline; gap: 20px;
+  padding: 15px 10px; border-bottom: 1px solid var(--border);
+  transition: background .18s, padding-left .18s; }
+.chap:hover { background: var(--panel); padding-left: 22px; }
+.chap .no { font: 600 13px var(--mono); color: var(--signal);
+  letter-spacing: 1.5px; min-width: 54px; }
+.chap .t { font-family: var(--serif); font-size: 19px; font-weight: 600; }
+.chap .d { margin-left: auto; color: var(--faint); font-size: 13px;
+  text-align: right; }
+.chap a { color: inherit; display: flex; gap: 20px; align-items: baseline;
+  width: 100%; }
+
+/* ---------- footer ---------- */
+footer { border-top: 1px solid var(--border); padding: 34px 0 46px; }
+footer .wrap { display: flex; gap: 26px; flex-wrap: wrap; font-size: 13.5px;
+  color: var(--dim); }
+footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
+
+/* ---------- svg 公共 ---------- */
+.street { stroke: var(--accent); stroke-width: 1.3; fill: none; }
+.street.dim { stroke: var(--faint); }
+.node { fill: #fff; stroke: var(--accent); stroke-width: 1.5; }
+.node.hot { fill: var(--signal); stroke: var(--signal); }
+.corridor { fill: var(--panel); stroke: var(--accent); stroke-width: 1.4; }
+.disk { fill: #f4f4f2; stroke: var(--faint); stroke-width: 1.3;
+  stroke-dasharray: 3 3; }
+.trip { stroke: var(--signal); fill: none; stroke-width: 2;
+  stroke-dasharray: 5 4; }
+.flow-label { font: 500 12px var(--mono); fill: var(--dim); }
+
+/* 入场动画 */
+.rise { opacity: 0; transform: translateY(18px);
+  transition: opacity .7s ease, transform .7s ease; }
+.on .rise { opacity: 1; transform: none; }
+.on .rise.d1 { transition-delay: .12s; }
+.on .rise.d2 { transition-delay: .24s; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="bar">
+    <div class="brand"><b>不建图</b>的路由</div>
+    <div class="links">
+      <a href="book/index.html">设计之书</a>
+      <a href="book/04-search.html">搜索算法</a>
+      <a href="book/07-benchmark.html">基准对账</a>
+    </div>
+  </div>
+</nav>
+
+<!-- ============ 第一屏：hero（路网 + 一条被规划的路线） ============ -->
+<section class="screen">
+  <svg class="roadfield" viewBox="0 0 1200 800" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+    <defs>
+      <pattern id="roadp" width="160" height="160" patternUnits="userSpaceOnUse">
+        <path d="M0 44 C 50 38, 110 50, 160 42" fill="none" stroke="rgba(14,107,92,.10)" stroke-width="1"/>
+        <path d="M0 116 C 60 122, 100 108, 160 118" fill="none" stroke="rgba(14,107,92,.10)" stroke-width="1"/>
+        <path d="M44 0 C 38 50, 52 110, 44 160" fill="none" stroke="rgba(14,107,92,.10)" stroke-width="1"/>
+        <path d="M118 0 C 124 60, 112 100, 120 160" fill="none" stroke="rgba(14,107,92,.10)" stroke-width="1"/>
+        <path d="M0 150 C 60 138, 96 66, 160 14" fill="none" stroke="rgba(14,107,92,.10)" stroke-width="1"/>
+        <circle cx="44" cy="44" r="2.6" fill="rgba(14,107,92,.2)"/>
+        <circle cx="118" cy="44" r="2.6" fill="rgba(14,107,92,.2)"/>
+        <circle cx="44" cy="116" r="2.6" fill="rgba(14,107,92,.2)"/>
+        <circle cx="120" cy="116" r="2.6" fill="rgba(14,107,92,.2)"/>
+      </pattern>
+    </defs>
+    <rect width="1200" height="800" fill="url(#roadp)"/>
+    <!-- 一条被规划出来的路线：从左下穿向右上 -->
+    <path class="trip" d="M150 660 C 260 640, 300 520, 420 500 S 560 540, 640 440
+      C 700 360, 820 380, 900 300 S 1010 220, 1060 180" opacity=".65"/>
+    <circle class="node hot" cx="150" cy="660" r="6" opacity=".85"/>
+    <circle class="node hot" cx="1060" cy="180" r="6" opacity=".85"/>
+    <g font-family="Kaiti SC,STKaiti,KaiTi,serif" font-size="15" fill="var(--dim)" opacity=".8">
+      <text x="150" y="692" text-anchor="middle">起点</text>
+      <text x="1060" y="164" text-anchor="middle">终点</text>
+    </g>
+  </svg>
+  <div class="wrap hero">
+    <div class="kicker">OPEN · STREET · ROUTER</div>
+    <h1>不建图<span class="fade">的</span>路由</h1>
+    <p class="sub">基于 OSM PBF 的多 profile 路由服务 —
+      一本被真实全国路网与基准对账检验过的设计之书</p>
+    <div class="thesis">
+      大多数路由引擎的第一步是<b>建图</b>；这个系统从<b>不建图</b>开始。
+      八百三十万条路按 OSM 原生形态落进数组，路由节点是被共享的节点，邻接是路内前后关系——
+      <span class="mark">图从未被写下，只存在于搜索展开的那一刻</span>。
+      如何在一张从未显式存在的图上，找到一条最省时间的路，是全书唯一的问题。
+    </div>
+    <div class="cta">
+      <a class="cta-link" href="book/index.html">读设计之书<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="book/07-benchmark.html">看基准对账<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="book/08-api.html">查接口参考<span class="arr">-&gt;</span></a>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 第二屏：两个范式转换 ============ -->
+<section class="insight wrap" id="insight">
+  <h2>两个范式转换</h2>
+  <p class="lead">全部设计推理立在两次"不建"上——不建图、不设界，问题自己解开</p>
+  <div class="duo">
+    <div class="paradigm">
+      <div class="n">PARADIGM 01</div>
+      <div class="t">拓扑图 → 路网数据</div>
+      <p class="s">邻接是 way 内的前后关系：节点被两条路共享即路由节点，搜索时读一段切片即得邻居。
+        加一个 profile 加的是函数，不是一张新图。</p>
+      <div class="v">
+        <svg width="330" height="185" viewBox="0 0 330 185">
+          <defs><marker id="arl" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
+            <path d="M0,0 L6,3 L0,6 Z" fill="var(--accent)"/></marker></defs>
+          <!-- way u / way v 两条路共享节点 n -->
+          <path class="street" d="M40 60 C 120 40, 210 40, 290 66"/>
+          <path class="street" d="M90 150 C 160 128, 200 92, 236 62"/>
+          <circle class="node" cx="60" cy="58" r="5"/><circle class="node" cx="280" cy="65" r="5"/>
+          <circle class="node" cx="120" cy="150" r="5"/>
+          <circle class="node hot" cx="236" cy="62" r="6"/>
+          <g font-family="var(--mono)" font-size="10" fill="var(--dim)">
+            <text x="60" y="42" text-anchor="middle">A</text>
+            <text x="280" y="50" text-anchor="middle">C</text>
+            <text x="120" y="170" text-anchor="middle">D</text>
+            <text x="236" y="44" text-anchor="middle" fill="var(--signal)" font-weight="600">n</text>
+          </g>
+          <g stroke="var(--signal)" stroke-width="1.3" fill="none" stroke-dasharray="4 3">
+            <path d="M216 66 L 186 90" marker-end="url(#arl)"/>
+            <path d="M226 48 L 250 28" marker-end="url(#arl)"/>
+            <path d="M250 70 L 292 88" marker-end="url(#arl)"/>
+          </g>
+          <text x="165" y="128" text-anchor="middle" class="flow-label" font-size="10.5">n 的邻居 = 两路各自的前后件</text>
+        </svg>
+      </div>
+    </div>
+    <div class="paradigm">
+      <div class="n">PARADIGM 02</div>
+      <div class="t">距离搜索 → 时间域搜索</div>
+      <p class="s">max 是秒不是米：成本域封顶、A\* 向终点聚焦、首个终点沉降后上界封笔——
+        一千一百万节点的图，市内查询只沉降几万个标签。</p>
+      <div class="v">
+        <svg width="330" height="185" viewBox="0 0 330 185">
+          <circle class="disk" cx="105" cy="92" r="62"/>
+          <ellipse class="corridor" cx="225" cy="92" rx="86" ry="34"/>
+          <g fill="var(--ink)"><circle cx="38" cy="92" r="4.5"/><circle cx="292" cy="92" r="4.5"/></g>
+          <path d="M46 92 H 282" stroke="var(--faint)" stroke-width="1" stroke-dasharray="2 5"/>
+          <g font-family="var(--mono)" font-size="9.5" fill="var(--dim)">
+            <text x="38" y="76" text-anchor="middle">起点</text>
+            <text x="292" y="76" text-anchor="middle">终点</text>
+          </g>
+          <g font-family="Kaiti SC,STKaiti,KaiTi,serif" font-size="11" fill="var(--dim)">
+            <text x="105" y="172" text-anchor="middle">纯截断 Dijkstra</text>
+            <text x="225" y="140" text-anchor="middle">A* 走廊</text>
+          </g>
+          <text x="165" y="26" text-anchor="middle" font-family="Kaiti SC,STKaiti,KaiTi,serif"
+            font-size="11.5" fill="var(--signal)">car 24.3 s → 394 ms</text>
+        </svg>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 第三屏：章节 ============ -->
+<section class="chapters wrap" id="chapters">
+  <h2>八章，一条路线</h2>
+  <p class="lead">从坐标出发，穿过数据模型与有界搜索，抵达接口的边界</p>
+  <svg class="route" viewBox="0 0 780 90" aria-hidden="true">
+    <path class="street" stroke-dasharray="2 6" d="M30 45 H 750"/>
+    <g fill="var(--accent)"><circle cx="30" cy="45" r="4"/><circle cx="140" cy="45" r="4"/>
+      <circle cx="250" cy="45" r="4"/><circle cx="360" cy="45" r="4"/>
+      <circle cx="470" cy="45" r="4"/><circle cx="580" cy="45" r="4"/>
+      <circle cx="690" cy="45" r="4"/><circle cx="750" cy="45" r="6" fill="var(--signal)"/></g>
+    <text x="30" y="26" text-anchor="middle" class="flow-label" font-size="9">缘起</text>
+    <text x="140" y="26" text-anchor="middle" class="flow-label" font-size="9">数据</text>
+    <text x="250" y="26" text-anchor="middle" class="flow-label" font-size="9">匹配</text>
+    <text x="360" y="26" text-anchor="middle" class="flow-label" font-size="9">搜索</text>
+    <text x="470" y="26" text-anchor="middle" class="flow-label" font-size="9">架构</text>
+    <text x="580" y="26" text-anchor="middle" class="flow-label" font-size="9">抽取</text>
+    <text x="690" y="26" text-anchor="middle" class="flow-label" font-size="9">基准</text>
+    <text x="750" y="26" text-anchor="middle" class="flow-label" font-size="9" fill="var(--signal)">接口</text>
+  </svg>
+  <div class="chap-list">
+    <a href="book/01-intro.html"><div class="chap"><span class="no">第 1 章</span><span class="t">为什么再写一个路由器</span><span class="d">osr 血统 · 重写边界</span></div></a>
+    <a href="book/02-data-model.html"><div class="chap"><span class="no">第 2 章</span><span class="t">图不存在</span><span class="d">共享节点 · CSR · 楼层</span></div></a>
+    <a href="book/03-matching.html"><div class="chap"><span class="no">第 3 章</span><span class="t">从坐标到图</span><span class="d">网格索引 · 左右门牌 · 剪枝</span></div></a>
+    <a href="book/04-search.html"><div class="chap"><span class="no">第 4 章</span><span class="t">有界的搜索</span><span class="d">A* · 早停上界 · 槽位状态</span></div></a>
+    <a href="book/05-architecture.html"><div class="chap"><span class="no">第 5 章</span><span class="t">一包三翼</span><span class="d">域在包根 · 事实与派生 · 并发</span></div></a>
+    <a href="book/06-extract.html"><div class="chap"><span class="no">第 6 章</span><span class="t">把一个国家读成数组</span><span class="d">分片 · 轻量子进程 · 解压墙</span></div></a>
+    <a href="book/07-benchmark.html"><div class="chap"><span class="no">第 7 章</span><span class="t">基准：数字对账</span><span class="d">前后矩阵 · 四个发现</span></div></a>
+    <a href="book/08-api.html"><div class="chap"><span class="no">第 8 章</span><span class="t">接口参考</span><span class="d">四端点 · uturn · 错误约定</span></div></a>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>py-osr · Python 3.14 + numpy + FastAPI</span>
+    <span><a href="book/index.html">书</a> · <a href="book/04-search.html">算法</a> · <a href="book/07-benchmark.html">基准</a> · <a href="book/08-api.html">接口</a> · <a href="../README.md">源码</a></span>
+    <span class="sp">图从未被写下</span>
+  </div>
+</footer>
+
+<script>
+const io = new IntersectionObserver((es) => {
+  es.forEach((e) => { if (e.isIntersecting) e.target.classList.add('on'); });
+}, { threshold: 0.25 });
+document.querySelectorAll('.insight, .chapters').forEach((el) => io.observe(el));
+</script>
+</body>
+</html>

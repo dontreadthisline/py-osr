@@ -22,7 +22,7 @@ book:
 format:
   indigo-atlas-html:
     code-copy: true
-    include-in-header: [theme-override.html]
+    include-in-header: [back-to-landing.html, theme-override.html]
     html-math-method:
       method: katex
       url: "resources/libs/katex/"

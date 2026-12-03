@@ -1,0 +1,20 @@
+<style>
+#osr-back-landing {
+  display: block; font: 500 12.5px ui-monospace, "SF Mono", Menlo, monospace;
+  color: #0e6b5c; text-decoration: none; padding: 3px 0 6px;
+  border-bottom: 1px solid rgba(14, 107, 92, .18); margin-bottom: 6px;
+}
+#osr-back-landing:hover { color: #0a5246; }
+#osr-back-landing .arr { margin-right: 4px; }
+</style>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var nav = document.getElementById('quarto-sidebar');
+  if (!nav || document.getElementById('osr-back-landing')) return;
+  var a = document.createElement('a');
+  a.id = 'osr-back-landing';
+  a.href = '../landing.html';
+  a.innerHTML = '<span class="arr">&larr;</span> 不建图的路由';
+  nav.insertBefore(a, nav.firstChild);
+});
+</script>

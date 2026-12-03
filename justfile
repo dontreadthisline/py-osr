@@ -8,12 +8,13 @@ docs:
     ./scripts/build-docs.sh
 
 # 后台预览书 (先构建再预览, 幂等)
-# 入口: http://localhost:4868/docs-book/book/index.html
+# 入口: 落地页 http://localhost:4868/docs-book/landing.html
 serve-docs: docs
     @lsof -tiTCP:4868 -sTCP:LISTEN | xargs kill 2>/dev/null || true
     (python3 -m http.server 4868 --bind 127.0.0.1 > /dev/null 2>&1 &)
     sleep 1
-    @echo "书: http://localhost:4868/docs-book/book/index.html"
+    @echo "落地页: http://localhost:4868/docs-book/landing.html"
+    @echo "书:     http://localhost:4868/docs-book/book/index.html"
 
 # 改 qmd 自动重渲染的交互式预览 (quarto 原生, 独立端口)
 watch:
