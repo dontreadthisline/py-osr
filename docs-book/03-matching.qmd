@@ -1,0 +1,39 @@
+# 从坐标到图 {#sec-matching}
+
+::: {.callout-important title="本章问题"}
+用户给你的是经纬度，图里住的是整数下标——一个坐标如何获得图上的身份？为什么进入图的方式是"在 way 上认左右两个门牌"，而不是找最近的节点？
+:::
+
+A\* 的第一个标签从哪来？答案决定了一个路由服务的可用性下限：**起点和终点都不是节点，是 way 上的两个投影**。找最近节点会把你吸到路口——而用户往往站在两路口之间的路段中部。
+
+匹配分三步。第一步找候选 way：折线点装进 0.002°（约 220 米）的稀疏桶网格，查询时取半径覆盖的格子，向量过滤后对每个命中点在**相邻两段**上做垂足投影。这是一处诚实的近似：超长直线段（400 米以上无折线点）可能漏配，由半径倍增兜底——查不到候选就把半径翻倍，最多四次。C++ 用 way 包围盒的 rtree，这里用点网格：换的是内存（省 1.75 GB 的坐标副本），付出的是这个边界近似。
+
+```{=html}
+<svg viewBox="0 0 700 200" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="左右门牌：投影与双向行走">
+  <defs><marker id="ar3" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
+  <path d="M60 150 C 200 110, 340 110, 480 130 S 640 150, 660 140" stroke="#0e6b5c" stroke-width="1.8" fill="none"/>
+  <g fill="#fff" stroke="#9aa8a9" stroke-width="1.3">
+    <circle cx="160" cy="128" r="5"/><circle cx="280" cy="117" r="5"/><circle cx="410" cy="123" r="5"/><circle cx="560" cy="137" r="5"/>
+  </g>
+  <circle cx="150" cy="130" r="8" fill="#c2410c" stroke="#fff" stroke-width="1.6"/>
+  <circle cx="520" cy="132" r="8" fill="#c2410c" stroke="#fff" stroke-width="1.6"/>
+  <circle cx="350" cy="116" r="5" fill="#0e6b5c"/>
+  <path d="M350 116 L 350 60" stroke="#9aa8a9" stroke-width="1.2" stroke-dasharray="3 3"/>
+  <circle cx="350" cy="52" r="4.5" fill="#1c2b2d"/>
+  <g font-size="10" fill="#5f7072" font-family="ui-monospace,Menlo,monospace">
+    <text x="146" y="156" text-anchor="middle">左门牌 n₁</text><text x="524" y="158" text-anchor="middle">右门牌 n₂</text>
+    <text x="358" y="48">查询点</text><text x="300" y="100">投影</text>
+  </g>
+  <g stroke="#c2410c" stroke-width="1.3" fill="none">
+    <path d="M342 120 L 170 128" marker-end="url(#ar3)" stroke-dasharray="4 3"/>
+    <path d="M358 120 L 500 130" marker-end="url(#ar3)" stroke-dasharray="4 3"/>
+  </g>
+  <text x="350" y="185" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">沿折线向两侧走到最近的路由节点（左 n₁ / 右 n₂）——走过的距离进入起点成本</text>
+</svg>
+```
+
+第二步认门牌：从投影点沿折线向两侧走，直到撞上第一个路由节点——左右各一个，累计走过的米数。这一步把"路段中部"翻译成了"进入图的成本"：走进图的代价 = 按当前 profile 对这段距离计价（行人 1.2 m/s、汽车按限速），C++ 的方向翻转规则（`flip(search_dir, edge_dir)`）逐条保留——它决定反向查询时单行道从哪头进。
+
+第三步剪枝，三个闸门从粗到细：连通分量（不同分量直接跳过）、匹配半径上界（起终点直线距离平方除以九——"合理的进入距离应该远小于全程"）、候选序（保留最近的前五个必看，其后按距离截断）。三个闸门都不是理论必需，是工程必需：市中心的候选 way 常常上百个，没有它们，起点的匹配本身就会超过搜索的耗时。
+
+匹配的产物是一列**起点候选**（按距离排序的 way + 左右门牌 + 进入成本）与一列**终点候选**。路由主循环于是有了形状：对每个起点候选跑一场搜索，在终点候选里挑总成本最小者——这正是第 4 章的入场券。

@@ -1,0 +1,50 @@
+# 一包三翼 {#sec-architecture}
+
+::: {.callout-important title="本章问题"}
+域模型、离线抽取、在线服务同住一个包——边界怎么划？依赖往哪指？GIL 之下并发安全靠什么？
+:::
+
+包结构是三翼围绕一根主梁：**域模型在包根，三块翼各自向外**。
+
+```{=html}
+<svg viewBox="0 0 700 300" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="py-osr 包结构与请求流">
+  <defs><marker id="ar5" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
+  <rect x="120" y="24" width="460" height="118" fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.5" rx="4"/>
+  <g font-size="12" fill="#1c2b2d" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif"><text x="350" y="46">域模型（包根）</text></g>
+  <g font-size="9.5" fill="#5f7072" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
+    <text x="350" y="66">graph · spatial · profiles · search · route · matching · tags · types</text>
+    <text x="350" y="82">RoutingGraph 不可变 · Router 服务对象</text>
+    <text x="350" y="106">A* 字典/数组双实现 · 出边表 · 成本函数</text>
+    <text x="350" y="122">纯 numpy，零框架依赖</text>
+  </g>
+  <g fill="#f5f4ef" stroke="#0e6b5c" stroke-width="1.4" rx="4">
+    <rect x="30" y="180" width="200" height="70"/><rect x="250" y="180" width="200" height="70"/><rect x="470" y="180" width="200" height="70"/>
+  </g>
+  <g font-size="11.5" fill="#1c2b2d" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
+    <text x="130" y="202">py_osr.extract</text><text x="350" y="202">py_osr.api</text><text x="570" y="202">py_osr.cli</text>
+  </g>
+  <g font-size="9.5" fill="#5f7072" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
+    <text x="130" y="220">collect / merge / post</text><text x="130" y="234">离线 · 多进程分片</text>
+    <text x="350" y="220">app / geojson / worker</text><text x="350" y="234">在线 · FastAPI + 多 worker</text>
+    <text x="570" y="220">typer：extract / api / bench</text><text x="570" y="234">唯一入口</text>
+  </g>
+  <g stroke="#0e6b5c" stroke-width="1.5" fill="none">
+    <path d="M130 178 V 146" marker-end="url(#ar5)"/><path d="M350 178 V 146" marker-end="url(#ar5)"/><path d="M570 178 V 146" marker-end="url(#ar5)"/>
+  </g>
+  <text x="350" y="288" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">三翼互不相识——extract 不 import api，api 不 import extract，都只向包根取数据</text>
+</svg>
+```
+
+三翼互不相识是硬约束：`py_osr.api` 不知道图怎么来的，`py_osr.extract` 不知道图往哪去。它们共享的只有包根的域模型——那根主梁是第 2–4 章的全部内容。在线/离线的分离因此不是部署姿态而是依赖事实：API 服务进程可以不装 osmium 也逻辑自洽（依赖仍同包分发，但 import 图里它们无关）。
+
+## Router：有状态的服务对象
+
+搜索缓冲（成本表、前驱表，合计约 140 MB）不能每次查询重新分配，于是有了 `Router`——持有图、网格索引、出边表、复用缓冲和一把锁。请求到达时：FastAPI 的同步 handler 进线程池（不阻塞事件循环），快路径搜索在锁内串行（GIL 之下 Python 层本就无真并行，锁只是防数据竞争），多 worker（`--workers N`，spawn 语义）提供进程级吞吐扩展——内存按 worker 数线性增长，这是文档里明写的代价。
+
+缓冲的复位是"触点式"的：搜索记录它碰过的下标，结束后只把这些格子写回无穷——分配一次，复用永远。
+
+## 事实与派生
+
+架构里最重要的一条分界线在第 2 章末尾已经埋下：**落盘的是事实，内存里的是派生**。网格索引、出边表、profile 边成本全部由 `RoutingGraph` 在启动时重建（合计约 17 秒），落盘格式不欠任何查询形态的债。数据格式演进时只需迁移事实层；查询形态演进时只需改派生层——两个变化轴被解耦在一个 17 秒的启动仪式里。
+
+对外只有 HTTP。不作为 SDK 分发（`py.typed` 已删），类型严格（mypy `--strict`、无 `dict[str, Any]`）是给维护者的内部纪律，不是对外承诺——承诺全部收窄在第 8 章的四个端点上。

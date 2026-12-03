@@ -1,0 +1,44 @@
+# 接口参考 {#sec-api}
+
+::: {.callout-note title="契约优先"}
+本章是人读的摘要；机器可读的契约在运行时 `/docs`（FastAPI 内建 OpenAPI）。四个业务端点均 `POST`，前缀 `/api`。鉴权、限流、用户体系由网关承担，不在本服务边界内。
+:::
+
+## 路径规划
+
+`POST /api/route` —— 一次坐标到坐标的完整路由，返回 GeoJSON FeatureCollection。
+
+| 参数 | 类型 | 说明 |
+| ---- | ---- | ---- |
+| start / destination | `{lat, lng, level?}` | 起终点；level 为室内楼层（缺省无楼层） |
+| profile | foot / wheelchair / bike / car | 出行方式，缺省 foot |
+| max | int | 成本域上界（秒），缺省 3600 |
+| direction | forward / backward | 反向查询（交换起终点的搜索语义） |
+| uturn | bool | car 专用：false 关闭掉头检测（键折叠快路径），默认 true |
+| footSpeed | float? | 步行速度覆盖（m/s） |
+
+响应 metadata 携带 `duration`（秒）与 `distance`（米）；每个 Feature 是一段路径，属性含 `level`、`osm_way_id`、`cost`、`distance`，起终点虚拟段的 `osm_way_id` 为 0。不可达返回 404。
+
+## 图与楼层查询
+
+`POST /api/levels` —— `{waypoints: [minLng, minLat, maxLng, maxLat]}`，返回 bbox 内出现的楼层列表（降序，0.0 表示无楼层）。
+
+`POST /api/graph` —— 同样 bbox，返回区域内路由图（边 Feature + way 几何 Feature），属性含可达性、限速、单行、楼层——调试与可视化用途。
+
+## 平台
+
+`POST /api/platforms` —— bbox（可选 `level` 过滤）内的公交/地铁平台，node 返回 Point、way 返回 LineString，`names` 为平台名（换行分隔）。
+
+## 健康检查
+
+`GET /api/health` —— `status` / `n_ways` / `n_nodes`，供探活与容量核对（1,164 万节点即全国数据已加载）。
+
+## 错误约定
+
+| 状态码 | 语义 |
+| ---- | ---- |
+| 400 | 未知 profile / 未知 direction |
+| 404 | 不可达（`could not find a valid path`） |
+| 422 | 参数校验失败（经纬度越界、max 超限等，pydantic 逐字段报错） |
+
+CORS 全开（与原 osr-backend 一致，浏览器直连调试可用）。启动：`uv run py-osr api -d <graph 目录> [--workers N]`。

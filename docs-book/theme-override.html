@@ -1,0 +1,87 @@
+<!-- theme-override.html — 落地页风格的主题适配层
+     覆盖 indigo-atlas 的 CSS 变量与字体，不动原主题：
+     纸感底色 / 墨绿主色 / 信号橙点缀 / 楷体标题（与 landing.html 同一视觉语言） -->
+<style>
+:root {
+  /* 色板：对齐落地页（侧栏不用彩色面板，纸色同底 + 描边分隔） */
+  --ia-bg: #faf9f6;
+  --ia-panel: #f5f4ef;
+  --ia-accent: #0e6b5c;
+  --ia-accent-deep: #0a5246;
+  --ia-border: rgba(14, 107, 92, .18);
+
+  /* 信号橙（事件语义，用于 callout 与点缀） */
+  --evt-signal: #c2410c;
+  --evt-signal-soft: rgba(194, 65, 12, .12);
+
+  /* 楷体标题 */
+  --evt-kai: "Kaiti SC", "STKaiti", KaiTi, "Xingkai SC", serif;
+
+  /* 字体栈（正文维持原主题，标题走楷体） */
+  --gen-font-serif: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", serif;
+}
+
+/* ---- 页面背景：落地页同款六边形网格（极淡，不干扰阅读） ---- */
+body, .quarto-body {
+  background-color: var(--ia-bg);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='56' height='97'%3E%3Cpath d='M28 0 L56 16 L56 48 L28 64 L0 48 L0 16 Z' fill='none' stroke='rgba(14,107,92,0.07)' stroke-width='1'/%3E%3Cpath d='M28 64 L56 80 L56 112' fill='none' stroke='rgba(14,107,92,0.07)' stroke-width='1'/%3E%3C/svg%3E");
+}
+/* 正文内容区与侧栏保持纸色实底（图只铺页面外围） */
+main.content, #quarto-sidebar {
+  background-color: var(--ia-bg);
+}
+
+/* ---- 标题楷体 ---- */
+h1, h1.title, h2, h2.title, .sidebar-title, #quarto-sidebar .sidebar-title {
+  font-family: var(--evt-kai) !important;
+  font-weight: 500;
+  letter-spacing: .5px;
+}
+main.content h1 { letter-spacing: 1.5px; }
+
+/* ---- 链接与强调跟随墨绿 ---- */
+main.content a, .quarto-title-breadcrumbs a {
+  color: var(--ia-accent);
+}
+main.content a:hover {
+  color: var(--ia-accent-deep);
+}
+
+/* ---- callout：本章问题框用信号橙 ---- */
+div.callout-important {
+  border-left-color: var(--evt-signal) !important;
+}
+div.callout-important > .callout-header {
+  color: var(--evt-signal) !important;
+  font-weight: 600;
+}
+div.callout-important {
+  background-color: var(--evt-signal-soft) !important;
+}
+
+/* ---- 代码块：左缘线墨绿 ---- */
+pre.sourceCode, div.sourceCode {
+  border-left: 3px solid var(--ia-accent) !important;
+}
+code span.kw { color: var(--ia-accent-deep) !important; }
+
+/* ---- 侧栏：纸色底 + 描边分隔（对齐落地页 nav，不用彩色面板） ---- */
+#quarto-sidebar .active,
+#quarto-sidebar .sidebar-link > .sidebar-text:focus,
+#quarto-sidebar a.sidebar-link:hover {
+  color: var(--ia-accent) !important;
+}
+#quarto-sidebar {
+  background-color: var(--ia-bg) !important;
+  border-right: 1px solid var(--ia-border);
+}
+
+/* ---- 页脚一行点睛 ---- */
+.quarto-footer {
+  border-top: 1px solid var(--ia-border);
+}
+.quarto-footer .footer-content {
+  font-family: var(--evt-kai);
+  color: var(--dim, #5f7072);
+}
+</style>

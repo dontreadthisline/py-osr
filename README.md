@@ -54,6 +54,8 @@ uv run py-osr bench -d <graph 目录> -n 20  # 性能基准
 
 ## 文档
 
+- [设计之书](docs-book/index.qmd)（quarto 构建：`just docs`，预览：`just serve-docs`）：
+  项目介绍 -> 算法讲解（数据模型 / 匹配 / 搜索）-> 系统设计（架构 / 抽取 / 基准 / 接口）
 - [迁移说明](docs/migration.md)：与 C++ osr 的语义差异、未迁移能力清单
 - [性能评估报告](docs/benchmark.md)：抽取/加载/路由/HTTP 延迟与内存测量
 

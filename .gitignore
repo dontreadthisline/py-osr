@@ -20,5 +20,8 @@ tests/data/*.pbf
 osr-extract/
 benchmark/results/
 
+# 书的构建产物（源 qmd 与随书 katex 资产入库）
+docs-book/book/
+
 # 系统
 .DS_Store

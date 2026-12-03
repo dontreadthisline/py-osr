@@ -1,0 +1,28 @@
+project:
+  type: book
+  output-dir: book
+  resources: [resources]
+
+book:
+  title: "不建图的路由"
+  subtitle: "py-osr — OpenStreetMap 路网路由服务的设计推理"
+  description: "基于 OSM PBF 的多 profile 路由服务设计之书：路即数据、成本即函数、截断即语义。数据来自全国路网（1.5 GB PBF），结论经过基准对账。"
+  page-navigation: true
+  chapters:
+    - index.qmd
+    - 01-intro.qmd
+    - 02-data-model.qmd
+    - 03-matching.qmd
+    - 04-search.qmd
+    - 05-architecture.qmd
+    - 06-extract.qmd
+    - 07-benchmark.qmd
+    - 08-api.qmd
+
+format:
+  indigo-atlas-html:
+    code-copy: true
+    include-in-header: [theme-override.html]
+    html-math-method:
+      method: katex
+      url: "resources/libs/katex/"
