@@ -1,8 +1,8 @@
-"""py-osr 命令行（typer）：extract（离线）/ serve（在线）/ bench（基准）。"""
+"""py-osr 命令行（typer）：extract（离线）/ api（在线）/ bench（基准）。"""
 
 import typer
 
-from py_osr.cli import bench, extract, serve  # noqa: F401  (注册副作用导入)
+from py_osr.cli import api, bench, extract  # noqa: F401  (注册副作用导入)
 
 app = typer.Typer(
     name="py-osr",
@@ -17,9 +17,9 @@ app.command(
     help="OSM PBF -> 路由图（离线抽取，多进程分片）。",
 )(extract.extract)
 app.command(
-    name="serve",
+    name="api",
     help="启动 HTTP 路由服务（在线，FastAPI + uvicorn）。",
-)(serve.serve)
+)(api.api)
 app.command(
     name="bench",
     help="性能基准（路由延迟 / bbox 端点 / HTTP / 内存）。",

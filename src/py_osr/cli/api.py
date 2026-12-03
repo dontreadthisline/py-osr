@@ -1,4 +1,4 @@
-"""`py-osr serve`：启动 HTTP 路由服务（在线）。"""
+"""`py-osr api`：启动 HTTP 路由服务（在线）。"""
 
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ from typing import Annotated
 import typer
 
 
-def serve(
+def api(
     data: Annotated[
         Path,
         typer.Option(
@@ -37,7 +37,7 @@ def serve(
     if workers > 1:
         os.environ["PY_OSR_DATA"] = str(data)
         uvicorn.run(
-            "py_osr.serve.worker:app",
+            "py_osr.api.worker:app",
             factory=True,
             host=host,
             port=port,
@@ -49,7 +49,7 @@ def serve(
     from py_osr.graph import RoutingGraph
     from py_osr.route import Router
     from py_osr.spatial import PointIndex
-    from py_osr.serve.api import create_app
+    from py_osr.api import create_app
 
     print(f"osr: loading graph from {data} ...")
     graph = RoutingGraph.load(data)

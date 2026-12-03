@@ -11,7 +11,7 @@ profile 化成本、时间截断 Dijkstra、GeoJSON 输出），用 Python 原�
   （全局出边表 + 预计算边成本）；
 - **空间索引**：稀疏桶网格（纯 numpy）替代 C++ mm_rtree；无 scipy 依赖；
 - **服务**：FastAPI + pydantic 严格类型校验；`--workers` 多进程并行；
-- **CLI**：typer（离线 extract / 在线 serve / 基准 bench 三命令）；
+- **CLI**：typer（离线 extract / 在线 api / 基准 bench 三命令）；
 - **依赖管理**：uv；**类型检查**：mypy --strict 零错误；**测试**：pytest 43 例。
 
 ## 快速开始
@@ -21,7 +21,7 @@ profile 化成本、时间截断 Dijkstra、GeoJSON 输出），用 Python 原�
 uv run py-osr extract -i ../osm-data/china-260712.osm.pbf -o ../osm-data/osr-extract --shards 6
 
 # 启动服务（在线；加载 0.5s + 索引 ~17s，--workers N 多进程并行）
-uv run py-osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080 --workers 1
+uv run py-osr api -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080 --workers 1
 
 # 性能基准（路由延迟 / bbox 端点 / HTTP / 内存）
 uv run py-osr bench -d ../osm-data/osr-extract -n 20 -o benchmark/results/beijing.json
@@ -72,6 +72,6 @@ src/py_osr/
 ├── search.py      # A*（字典/数组双实现）+ 全局出边表
 ├── route.py       # 路由编排（Router）+ 路径重建
 ├── extract/       # 离线：PBF -> CSR 路由图（collect/merge/postprocess）
-├── serve/         # 在线：api（FastAPI 端点）/ geojson / worker（多进程）
-└── cli/           # typer 命令：extract / serve / bench
+├── api/           # 在线：app（FastAPI 端点）/ geojson / worker（多进程）
+└── cli/           # typer 命令：extract / api / bench
 ```

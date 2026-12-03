@@ -115,7 +115,7 @@ def _bench_bbox_endpoints(
     graph: RoutingGraph, bbox: tuple[float, float, float, float]
 ) -> dict[str, object]:
     """/api/levels 与 /api/graph 的 bbox 查询延迟（向量化部分）。"""
-    from py_osr.serve.geojson import graph_features, levels_in_bbox
+    from py_osr.api.geojson import graph_features, levels_in_bbox
 
     min_lat, min_lng, max_lat, max_lng = bbox
     lat: list[float] = []
@@ -177,7 +177,7 @@ def bench(
     out: Annotated[Path | None, typer.Option("--out", "-o", help="JSON 结果输出路径")] = None,
 ) -> None:
     """运行基准并打印 JSON（结果写入 --out）。"""
-    from py_osr.serve.api import create_app
+    from py_osr.api import create_app
     from py_osr.spatial import PointIndex
 
     result: dict[str, object] = {}
