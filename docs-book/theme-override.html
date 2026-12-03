@@ -76,6 +76,15 @@ code span.kw { color: var(--ia-accent-deep) !important; }
   border-right: 1px solid var(--ia-border);
 }
 
+/* ---- 版心放宽：正文列 50rem -> 55rem，两侧留白收窄 ---- */
+@media (min-width: 992px) {
+  #quarto-content > main.content,
+  #quarto-content > .page-navigation,
+  #quarto-content > #quarto-sidebar-glass {
+    max-width: 55rem !important;
+  }
+}
+
 /* ---- 页脚一行点睛 ---- */
 .quarto-footer {
   border-top: 1px solid var(--ia-border);

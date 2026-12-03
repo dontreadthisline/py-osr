@@ -38,6 +38,6 @@ py-osr 对它的重写刻意停在两条边界内。**保真的**是领域语义
 
 ## 工程约束
 
-约束本身是设计的一部分：Python 3.14（PEP 695 泛型、延迟注解，不用 future import）；mypy `--strict` 零错误、无 `dict[str, Any]` 逃生舱；43 个 pytest 用例含合成 PBF 端到端（分片与单进程抽取产出逐字段一致是其中一条断言）。对外只导出 HTTP 接口、不作为 SDK 分发——所以删掉了 `py.typed`，CLI 入口唯一化为 typer 的 `py-osr extract / api / bench` 三命令。
+约束本身是设计的一部分：现代 Python 配严格类型检查，端到端测试兜底重构。对外只导出 HTTP 接口，不作为 SDK 分发——CLI 只是运维入口，不是产品形态。
 
 未迁移的能力同样要交代：转向限制（turn restriction）、条件限制、公交/铁路/HGV profile、双向搜索。它们是覆盖面问题而非性能问题，取舍的理由与 C++ 侧的对应位置记在 `docs/migration.md`——一本诚实的设计书应该把没做的事和做了的事放在同一张桌上。
