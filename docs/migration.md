@@ -63,6 +63,7 @@
 | 多线程抽取 | 多进程分片（way 轻量子进程 + 父进程 C++ 位置索引）+ numpy 向量化后处理 |
 | ankerl hash + 32 槽 entry | int 扁平键字典（foot/uturn:car）/ numpy 直址成本表（bike/no-uturn:car） |
 | dial 桶队列 | heapq（f = g + h，A*） |
+| exe/backend 可执行（内嵌 HTTP） | 单包三子包：域模型在包根，`py_osr.extract`（离线）/ `py_osr.serve`（在线）/ `py_osr.cli`（typer 命令）分离 |
 
 ### 搜索实现（对应 C++ astar.h）
 

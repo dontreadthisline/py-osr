@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from py_osr.geojson import (
+from py_osr.serve.geojson import (
     RouteFeatureCollection,
     GraphFeatureCollection,
     PlatformFeatureCollection,

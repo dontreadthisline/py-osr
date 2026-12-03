@@ -1,6 +1,6 @@
 [project]
 name = "py-osr"
-version = "0.1.0"
+version = "0.2.0"
 description = "OpenStreetMap routing service - Python rewrite of motis-project/osr"
 readme = "README.md"
 requires-python = ">=3.14"
@@ -10,11 +10,13 @@ dependencies = [
     "pydantic>=2.12",
     "numpy>=2.4",
     "osmium>=4.3",
+    "typer>=0.29",
+    "rich>=13.0",
 ]
 license = "MIT"
 
 [project.scripts]
-py-osr = "py_osr.cli:main"
+py-osr = "py_osr.cli:app"
 
 [dependency-groups]
 dev = [
@@ -33,7 +35,7 @@ python_version = "3.14"
 plugins = ["pydantic.mypy"]
 
 [[tool.mypy.overrides]]
-module = ["osmium.*", "scipy.*", "scipy.spatial.*"]
+module = ["osmium.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

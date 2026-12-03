@@ -11,17 +11,23 @@ profile 化成本、时间截断 Dijkstra、GeoJSON 输出），用 Python 原�
   （全局出边表 + 预计算边成本）；
 - **空间索引**：稀疏桶网格（纯 numpy）替代 C++ mm_rtree；无 scipy 依赖；
 - **服务**：FastAPI + pydantic 严格类型校验；`--workers` 多进程并行；
+- **CLI**：typer（离线 extract / 在线 serve / 基准 bench 三命令）；
 - **依赖管理**：uv；**类型检查**：mypy --strict 零错误；**测试**：pytest 43 例。
 
 ## 快速开始
 
 ```bash
-# 抽取（多进程分片；China 全量实测 ~5.3 分钟，产出 2.5 GB）
-uv run python -m py_osr extract -i ../osm-data/china-260712.osm.pbf -o ../osm-data/osr-extract --shards 6
+# 抽取（离线；多进程分片，China 全量实测 ~5.3 分钟，产出 2.5 GB）
+uv run py-osr extract -i ../osm-data/china-260712.osm.pbf -o ../osm-data/osr-extract --shards 6
 
-# 启动服务（加载 0.5s + 索引 ~17s；--workers N 多进程并行）
-uv run python -m py_osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080 --workers 1
+# 启动服务（在线；加载 0.5s + 索引 ~17s，--workers N 多进程并行）
+uv run py-osr serve -d ../osm-data/osr-extract --host 0.0.0.0 --port 8080 --workers 1
+
+# 性能基准（路由延迟 / bbox 端点 / HTTP / 内存）
+uv run py-osr bench -d ../osm-data/osr-extract -n 20 -o benchmark/results/beijing.json
 ```
+
+CLI 为 [typer](https://typer.tiangolo.com/)（与 FastAPI 同作者）：`py-osr --help` 查看全部命令。
 
 ## HTTP API
 
@@ -41,9 +47,9 @@ car 可加 `"uturn": false` 关闭掉头检测（数组化快路径，p50 ~16 ms
 ## 开发
 
 ```bash
-uv run pytest                   # 测试（合成 PBF 端到端，43 例）
-uv run mypy --strict src tests benchmark  # 类型检查
-uv run python benchmark/bench.py -d <graph 目录> -n 20  # 性能基准
+uv run pytest                    # 测试（合成 PBF 端到端，43 例）
+uv run mypy --strict src tests   # 类型检查
+uv run py-osr bench -d <graph 目录> -n 20  # 性能基准
 ```
 
 ## 文档
@@ -53,18 +59,19 @@ uv run python benchmark/bench.py -d <graph 目录> -n 20  # 性能基准
 
 ## 目录结构
 
+单包 + 三个子包（离线 / 在线 / CLI 分离，域模型在包根）：
+
 ```
 src/py_osr/
 ├── types.py       # 坐标/楼层/方向/数组别名
 ├── tags.py        # OSM 标签解析 + profile 可达性（纯函数）
-├── extract.py     # PBF -> CSR 路由图（向量化后处理）
 ├── graph.py       # RoutingGraph（不可变容器 + save/load）
-├── spatial.py     # KDTree 折线点索引
+├── spatial.py     # 稀疏桶网格点索引
 ├── matching.py    # 起终点匹配（port of lookup.h）
 ├── profiles.py    # foot/wheelchair/bike/car 成本模型与邻接展开
 ├── search.py      # A*（字典/数组双实现）+ 全局出边表
 ├── route.py       # 路由编排（Router）+ 路径重建
-├── geojson.py     # GeoJSON pydantic 模型
-├── api.py         # FastAPI 端点
-└── cli.py         # extract / serve / benchmark 入口
+├── extract/       # 离线：PBF -> CSR 路由图（collect/merge/postprocess）
+├── serve/         # 在线：api（FastAPI 端点）/ geojson / worker（多进程）
+└── cli/           # typer 命令：extract / serve / bench
 ```

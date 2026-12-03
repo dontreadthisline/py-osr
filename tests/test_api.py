@@ -2,7 +2,7 @@
 
 from fastapi.testclient import TestClient
 
-from py_osr.api import create_app
+from py_osr.serve.api import create_app
 from py_osr.graph import RoutingGraph
 from py_osr.route import Router
 

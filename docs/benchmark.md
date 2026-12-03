@@ -12,7 +12,7 @@
 | Python | 3.14.3（uv 管理） |
 | 数据 | `china-260712.osm.pbf`（1.5 GB，全国）；抽取产物 2.5 GB |
 
-基准脚本：`benchmark/bench.py`。查询为北京市中心 bbox（~4.4×5.1 km）随机 OD、
+基准命令：`uv run py-osr bench -d <目录> -n 20 --city beijing`（原 benchmark/bench.py 已并入 `py-osr bench` 子命令）。查询为北京市中心 bbox（~4.4×5.1 km）随机 OD、
 `max=7200`、延迟为进程内直调（HTTP 组除外）。`route_no_uturn` 为 car 关闭掉头
 检测（键折叠快路径）的对照组。
 
