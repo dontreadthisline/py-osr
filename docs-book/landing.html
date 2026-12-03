@@ -132,9 +132,9 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
   <div class="bar">
     <div class="brand"><b>不建图</b>的路由</div>
     <div class="links">
-      <a href="book/index.html">设计之书</a>
-      <a href="book/04-search.html">搜索算法</a>
-      <a href="book/07-benchmark.html">基准对账</a>
+      <a href="index.html" data-bl="1">设计之书</a>
+      <a href="04-search.html" data-bl="1">搜索算法</a>
+      <a href="07-benchmark.html" data-bl="1">基准对账</a>
     </div>
   </div>
 </nav>
@@ -178,9 +178,9 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
       如何在一张从未显式存在的图上，找到一条最省时间的路，是全书唯一的问题。
     </div>
     <div class="cta">
-      <a class="cta-link" href="book/index.html">读设计之书<span class="arr">-&gt;</span></a>
-      <a class="cta-link" href="book/07-benchmark.html">看基准对账<span class="arr">-&gt;</span></a>
-      <a class="cta-link" href="book/08-api.html">查接口参考<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="index.html" data-bl="1">读设计之书<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="07-benchmark.html" data-bl="1">看基准对账<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="08-api.html" data-bl="1">查接口参考<span class="arr">-&gt;</span></a>
     </div>
   </div>
 </section>
@@ -267,25 +267,35 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
     <text x="750" y="26" text-anchor="middle" class="flow-label" font-size="9" fill="var(--signal)">接口</text>
   </svg>
   <div class="chap-list">
-    <a href="book/01-intro.html"><div class="chap"><span class="no">第 1 章</span><span class="t">为什么再写一个路由器</span><span class="d">osr 血统 · 重写边界</span></div></a>
-    <a href="book/02-data-model.html"><div class="chap"><span class="no">第 2 章</span><span class="t">图不存在</span><span class="d">共享节点 · CSR · 楼层</span></div></a>
-    <a href="book/03-matching.html"><div class="chap"><span class="no">第 3 章</span><span class="t">从坐标到图</span><span class="d">网格索引 · 左右门牌 · 剪枝</span></div></a>
-    <a href="book/04-search.html"><div class="chap"><span class="no">第 4 章</span><span class="t">有界的搜索</span><span class="d">A* · 早停上界 · 槽位状态</span></div></a>
-    <a href="book/05-architecture.html"><div class="chap"><span class="no">第 5 章</span><span class="t">一包三翼</span><span class="d">域在包根 · 事实与派生 · 并发</span></div></a>
-    <a href="book/06-extract.html"><div class="chap"><span class="no">第 6 章</span><span class="t">把一个国家读成数组</span><span class="d">分片 · 轻量子进程 · 解压墙</span></div></a>
-    <a href="book/07-benchmark.html"><div class="chap"><span class="no">第 7 章</span><span class="t">基准：数字对账</span><span class="d">前后矩阵 · 四个发现</span></div></a>
-    <a href="book/08-api.html"><div class="chap"><span class="no">第 8 章</span><span class="t">接口参考</span><span class="d">四端点 · uturn · 错误约定</span></div></a>
+    <a href="01-intro.html" data-bl="1"><div class="chap"><span class="no">第 1 章</span><span class="t">为什么再写一个路由器</span><span class="d">osr 血统 · 重写边界</span></div></a>
+    <a href="02-data-model.html" data-bl="1"><div class="chap"><span class="no">第 2 章</span><span class="t">图不存在</span><span class="d">共享节点 · CSR · 楼层</span></div></a>
+    <a href="03-matching.html" data-bl="1"><div class="chap"><span class="no">第 3 章</span><span class="t">从坐标到图</span><span class="d">网格索引 · 左右门牌 · 剪枝</span></div></a>
+    <a href="04-search.html" data-bl="1"><div class="chap"><span class="no">第 4 章</span><span class="t">有界的搜索</span><span class="d">A* · 早停上界 · 槽位状态</span></div></a>
+    <a href="05-architecture.html" data-bl="1"><div class="chap"><span class="no">第 5 章</span><span class="t">一包三翼</span><span class="d">域在包根 · 事实与派生 · 并发</span></div></a>
+    <a href="06-extract.html" data-bl="1"><div class="chap"><span class="no">第 6 章</span><span class="t">把一个国家读成数组</span><span class="d">分片 · 轻量子进程 · 解压墙</span></div></a>
+    <a href="07-benchmark.html" data-bl="1"><div class="chap"><span class="no">第 7 章</span><span class="t">基准：数字对账</span><span class="d">前后矩阵 · 四个发现</span></div></a>
+    <a href="08-api.html" data-bl="1"><div class="chap"><span class="no">第 8 章</span><span class="t">接口参考</span><span class="d">四端点 · uturn · 错误约定</span></div></a>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
     <span>py-osr · Python 3.14 + numpy + FastAPI</span>
-    <span><a href="book/index.html">书</a> · <a href="book/04-search.html">算法</a> · <a href="book/07-benchmark.html">基准</a> · <a href="book/08-api.html">接口</a> · <a href="../README.md">源码</a></span>
+    <span><a href="index.html" data-bl="1">书</a> · <a href="04-search.html" data-bl="1">算法</a> · <a href="07-benchmark.html" data-bl="1">基准</a> · <a href="08-api.html" data-bl="1">接口</a> · <a href="../README.md">源码</a></span>
     <span class="sp">图从未被写下</span>
   </div>
 </footer>
 
+<script>
+// 双模式链接自适应：quarto preview（输出挂根）用无前缀；静态 serve（docs-book 根）加 book/ 前缀
+document.addEventListener('DOMContentLoaded', function () {
+  var inServe = location.pathname.indexOf('/docs-book/') !== -1;
+  if (!inServe) return;
+  document.querySelectorAll('a[data-bl]').forEach(function (a) {
+    a.href = 'book/' + a.getAttribute('href');
+  });
+});
+</script>
 <script>
 const io = new IntersectionObserver((es) => {
   es.forEach((e) => { if (e.isIntersecting) e.target.classList.add('on'); });

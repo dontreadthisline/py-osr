@@ -16,11 +16,11 @@ cd docs-book
 # ---- 产物验证 ---------------------------------------------------------------
 # 注意: grep 无匹配返回 1，在 pipefail 下会静默杀掉脚本——必须 || true 消化
 pages=$({ ls book/*.html 2>/dev/null || true; } | wc -l | tr -d ' ')
-if [ "$pages" -lt 9 ]; then
-  echo "错误: 预期至少 9 个页面（index + 8 章），实际 $pages" >&2
+if [ "$pages" -lt 10 ]; then
+  echo "错误: 预期至少 10 个页面（landing + index + 8 章），实际 $pages" >&2
   exit 1
 fi
-echo "页面数: $pages ✓"
+echo "页面数: $pages ✓（含落地页副本）"
 
 cdn=$({ grep -rlE 'https://cdn|https://unpkg|https://jsdelivr' book/*.html 2>/dev/null || true; } | wc -l | tr -d ' ')
 if [ "$cdn" -ne 0 ]; then
