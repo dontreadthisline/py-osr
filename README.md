@@ -54,7 +54,7 @@ uv run py-osr bench -d <graph 目录> -n 20  # 性能基准
 
 ## 文档
 
-- [设计之书（在线版）](https://dontreadthisline.github.io/py-osr/landing.html)：GitHub Pages 托管，随 main 分支 CI 自动构建
+- [设计之书（在线版）](https://dontreadthisline.github.io/py-osr/)：GitHub Pages 托管，随 main 分支 CI 自动构建
 - [设计之书（源码）](docs-book/index.qmd)（quarto 构建：`just docs`，预览：`just serve-docs`）：
   项目介绍 -> 算法讲解（数据模型 / 匹配 / 搜索）-> 系统设计（架构 / 抽取 / 基准 / 接口）
 - [迁移说明](docs/migration.md)：与 C++ osr 的语义差异、未迁移能力清单
