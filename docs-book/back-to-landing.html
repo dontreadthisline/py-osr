@@ -13,7 +13,7 @@ document.addEventListener('DOMContentLoaded', function () {
   if (!nav || document.getElementById('osr-back-landing')) return;
   var a = document.createElement('a');
   a.id = 'osr-back-landing';
-  a.href = '../landing.html';
+  a.href = 'landing.html';  // 同目录：preview/静态(book/ 副本)/Pages 子路径均命中
   a.innerHTML = '<span class="arr">&larr;</span> 不建图的路由';
   nav.insertBefore(a, nav.firstChild);
 });

@@ -18,7 +18,6 @@ tests/data/*.pbf
 *.npy
 *.npz
 osr-extract/
-benchmark/results/
 
 # 书的构建产物（源 qmd 与随书 katex 资产入库）
 docs-book/book/

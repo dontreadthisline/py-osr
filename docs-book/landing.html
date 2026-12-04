@@ -287,9 +287,10 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
 </footer>
 
 <script>
-// 双模式链接自适应：quarto preview（输出挂根）用无前缀；静态 serve（docs-book 根）加 book/ 前缀
+// 链接自适应：仅当落地页以源文件位置（…/docs-book/landing.html）被访问时，书链接加 book/ 前缀；
+// preview（输出挂根）、book/ 内副本、GitHub Pages 子路径均保持无前缀
 document.addEventListener('DOMContentLoaded', function () {
-  var inServe = location.pathname.indexOf('/docs-book/') !== -1;
+  var inServe = /\/docs-book\/landing\.html$/.test(location.pathname);
   if (!inServe) return;
   document.querySelectorAll('a[data-bl]').forEach(function (a) {
     a.href = 'book/' + a.getAttribute('href');
