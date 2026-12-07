@@ -1,12 +1,12 @@
 # 把一个国家读成数组 {#sec-extract}
 
 ::: {.callout-important title="本章问题"}
-1.5 GB 的 PBF 要在五分钟内变成数组——多进程怎么分？为什么子进程越笨越好，父进程反而要抢最重的活？
+1.5 GB 的 PBF 要在五分钟内变成数组——多进程怎么分？为什么子进程要尽量轻，最重的活反而留给父进程？
 :::
 
-抽取是一条三段管线：两遍扫描（way 收集与节点标签）加一段全向量化的后处理。后处理是 numpy 的主场——路由节点判定（引用计数 + blocking 并集）、CSR 转置、haversine 距离、并查集连通分量（钩接 + 指针倍增，2.1 秒，划分与 scipy 逐点一致）、way 包围盒——全部数组进数组出，21 秒。
+抽取是一条三段管线：两遍扫描（way 收集与节点标签）加一段全向量化的后处理。后处理全部由 numpy 向量化完成——路由节点判定（引用计数 + blocking 并集）、CSR 转置、haversine 距离、并查集连通分量（钩接 + 指针倍增，2.1 秒，划分与 scipy 逐点一致）、way 包围盒——全部数组进数组出，21 秒。
 
-真正的问题是并行。PBF 是块状交织的：way 块与节点块交错存放，读 way 必须路过节点。第一版设计让每个子进程自带 osmium 位置索引——六个子进程各 3.6 GB，触到内存墙，吞吐掉到 8%。教训写成了一条设计规则：**子进程要轻，重活留给能共享内存的那个进程**。
+真正的问题是并行。PBF 是块状交织的：way 块与节点块交错存放，读 way 必须路过节点。第一版设计让每个子进程自带 osmium 位置索引——六个子进程各占 3.6 GB，内存耗尽，吞吐掉到 8%。教训写成了一条设计规则：**子进程要轻，重活留给能共享内存的那个进程**。
 
 ```{=html}
 <svg viewBox="0 0 700 200" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="抽取分片时间线">
@@ -28,14 +28,14 @@
     <rect x="442" y="126" width="196" height="26" rx="3"/>
   </g>
   <g font-size="10" fill="#1c2b2d" font-family="ui-monospace,Menlo,monospace">
-    <text x="370" y="111">节点标签分片·第二波</text>
+    <text x="370" y="111">节点标签分片·第二遍</text>
     <text x="450" y="143">归并 + 坐标解析（向量化）</text>
     <text x="450" y="155" font-size="9" fill="#5f7072">排序重映射 · 后处理 21 s · 落盘</text>
   </g>
   <path d="M438 107 C 444 115, 444 125, 444 131" stroke="#0e6b5c" stroke-width="1.4" marker-end="url(#ar6)" fill="none"/>
   <text x="500" y="163" font-size="8.5" fill="#9aa8a9" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">distinct id 查表 join</text>
-  <text x="60" y="115" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">节点标签分片在 way 分片归队后</text>
-  <text x="60" y="147" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">才进同一进程池（串行第二波）</text>
+  <text x="60" y="115" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">节点标签分片在 way 分片完成后</text>
+  <text x="60" y="147" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">才进同一进程池（串行第二遍）</text>
   <text x="350" y="192" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">571 s → 316 s（6 分片）——子进程不带位置索引，坐标由父进程建索引后统一解析</text>
 </svg>
 ```

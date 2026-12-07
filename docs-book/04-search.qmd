@@ -1,25 +1,364 @@
 # 有界的搜索 {#sec-search}
 
 ::: {.callout-important title="本章问题"}
-一千一百六十四万个节点的图，为什么一次市内查询只沉降几万个标签——时间截断、可采纳启发式、早停上界各自封住了哪个方向的浪费？
+一千一百六十四万个节点的图，一次市内查询为什么只需展开几万个节点？A\* 与 Dijkstra 是什么关系、差在哪一行？可采纳的启发式为什么既保住最优、又缩小搜索范围？本系统的启发式怎么取、搜索在哪里停？
 :::
+
+## 先看 Dijkstra
 
 搜索的地基是一个朴素的事实：**成本是秒，不是米**。`max` 参数不是距离预算而是成本域上界——市内驾车 3600 秒已经覆盖全城，步行 7200 秒只有 8 公里半径。截断本身是语义的一部分：用户问的是"一小时车程内可达吗"，不是"图上有没有路"。
 
-在此之上叠两层收窄。第一层是 A\*：堆序 $f = g + h$，启发式按 profile 取**可采纳下界**——
+成本域之内，Dijkstra 按 $g$（起点到该节点的最短代价）从小到大逐个关闭节点：每个节点被关闭时，它的 $g$ 就是最终答案。代价均匀的网格上，它以起点为心向各方向等速膨胀——对"终点在哪个方向"一无所知。
+
+## A\*：把"离终点还有多远"加进排序键
+
+A\* 对 Dijkstra 只改一行：堆的排序键从 $g$ 换成 $f = g + h$，其中 $h(n)$ 是节点 $n$ 到终点的**估计剩余代价**。弹出堆顶的准则从"谁的总代价最小"变成"谁的总代价 + 估计剩余最小"——搜索从此有了方向感。
+
+```{=html}
+<div class="asdemo-code">
+<div>
+<pre class="asdemo-pre"><span class="asdemo-diff">open ← 优先队列，键 = g</span>
+g[s] ← 0；push(s, g[s])
+while open 非空：
+    u ← pop()
+    if u 已关闭：continue        # 惰性删除
+    关闭 u
+    if u ∈ 目标集合：回溯 pred 返回
+    for 出边 (u → v, 代价 c)：
+        if g[u] + c &lt; g[v]：
+            g[v] ← g[u] + c；pred[v] ← u
+            push(v, g[v])</pre>
+<div class="asdemo-cap">Dijkstra：按"已花代价 g"排序，各向同性膨胀</div>
+</div>
+<div>
+<pre class="asdemo-pre"><span class="asdemo-diff">open ← 优先队列，键 = g + h</span>
+g[s] ← 0；push(s, g[s] + h(s))
+while open 非空：
+    u ← pop()
+    if u 已关闭：continue        # 惰性删除
+    关闭 u
+    if u ∈ 目标集合：回溯 pred 返回
+    for 出边 (u → v, 代价 c)：
+        if g[u] + c &lt; g[v]：
+            g[v] ← g[u] + c；pred[v] ← u
+            push(v, g[v] + h(v))</pre>
+<div class="asdemo-cap">A*：按"已花 + 估计剩余"排序，向终点聚焦</div>
+</div>
+</div>
+```
+
+两份伪代码除第一行外逐行相同——**$h \equiv 0$ 时 A\* 就是 Dijkstra**。A\* 不是另一个算法，是 Dijkstra 的推广：Dijkstra 回答"代价不超过 $X$ 的地方有哪些"，A\* 把这个问题改写成"去终点的路上，谁最有希望"。
+
+### 可采纳：最优性的保证
+
+$h$ 不能随便估。称 $h$ **可采纳**（admissible），若它从不高估真实剩余成本：
 
 $$
-h = \frac{d_{\text{geo}}}{v_{\max}}, \qquad
+0 \le h(n) \le h^*(n), \qquad h^*(n) = \text{从 } n \text{ 到终点的真实最短成本}
+$$
+
+可采纳性保证终点第一次被弹出时，$g$ 就是全局最优。论证一行可以放下：设终点以代价 $C > C^*$（最优）首次弹出；最优路径上取第一个尚未关闭的节点 $x$——它的前驱已关闭、已对 $x$ 做过松弛，故 $g(x) \le C^*(x)$（$C^*(x)$ 是最优路径走到 $x$ 的前缀代价）；可采纳性又给出 $h(x) \le C^* - C^*(x)$。于是 $f(x) = g(x) + h(x) \le C^* < C = f(\text{终点})$——堆里存在比堆顶更小的键，与弹出规则矛盾。$C > C^*$ 不成立，最优性得证。
+
+### 一致：每个节点只关闭一次
+
+再强一档的性质是**一致**（consistent）：相邻两点的估计降幅不超过边代价，
+
+$$
+h(u) \le c(u,v) + h(v)
+$$
+
+满足一致性时，节点一旦关闭，之后的松弛不可能再改进它——每个节点只处理一次，伪代码里的"已关闭则跳过"严格安全。只有可采纳而无一致时结果仍最优，但节点可能带着更小的 $g$ 重新入堆、重新弹出（惰性删除兜底），代价是常数级的膨胀。本系统的 $h$ 是"距离 ÷ 速度上界"，距离满足三角不等式，一致性自动成立。
+
+$h$ 的质量决定搜索范围：$h \equiv 0$ 展开整个成本域圆盘；$h = h^*$（完美估计）只展开最优路径本身；现实在两者之间——$h$ 越接近 $h^*$，展开越少，最优性始终不变。
+
+## 同一张图上看着两者跑
+
+下面是同一张 34×21 网格（障碍固定，斜向移动代价 $\sqrt{2}$）、同一起终点，左边 Dijkstra、右边 A\* 各自跑到终点。左图各向同性膨胀，对终点方向没有偏向；右图被 $h$ 拉向终点，撞墙后沿墙找缺口。最终两者返回同一条最优路径、同一代价——差别只在展开的节点数。
+
+```{=html}
+<div id="asdemo">
+  <div class="asdemo-panels">
+    <figure class="asdemo-fig">
+      <canvas id="asdemo-cvD" width="544" height="336"></canvas>
+      <figcaption>Dijkstra（h = 0）<span id="asdemo-cntD">已展开 0 个节点</span></figcaption>
+    </figure>
+    <figure class="asdemo-fig">
+      <canvas id="asdemo-cvA" width="544" height="336"></canvas>
+      <figcaption>A*（h = 欧氏距离）<span id="asdemo-cntA">已展开 0 个节点</span></figcaption>
+    </figure>
+  </div>
+  <div class="asdemo-ctrl">
+    <button id="asdemo-play" type="button">播放</button>
+    <button id="asdemo-stepb" type="button">单步</button>
+    <button id="asdemo-reset" type="button">重置</button>
+    <span id="asdemo-note"></span>
+  </div>
+  <div class="asdemo-legend">深色＝已关闭 · 浅色＝已触及（在堆中） · 橙线＝最终路径 · 灰块＝障碍</div>
+</div>
+<style>
+#asdemo{max-width:660px;margin:14px auto 6px;}
+.asdemo-panels{display:flex;gap:12px;flex-wrap:wrap;}
+.asdemo-fig{flex:1 1 300px;margin:0;}
+.asdemo-fig canvas{width:100%;height:auto;display:block;background:#faf9f6;border:1px solid #d8dfdc;border-radius:4px;}
+.asdemo-fig figcaption{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#1c2b2d;text-align:center;margin-top:4px;}
+.asdemo-fig figcaption span{display:block;color:#5f7072;font-size:10px;margin-top:2px;}
+.asdemo-ctrl{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;}
+.asdemo-ctrl button{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#eef4f2;background:#0e6b5c;border:none;border-radius:4px;padding:5px 14px;cursor:pointer;}
+.asdemo-ctrl button:hover{background:#0a5246;}
+.asdemo-ctrl span{font-size:11px;color:#c2410c;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
+.asdemo-legend{font-size:10.5px;color:#5f7072;text-align:center;margin-top:6px;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
+.asdemo-code{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px;}
+.asdemo-code>div{flex:1 1 300px;min-width:0;}
+.asdemo-pre{background:#f5f4ef;border:1px solid #d8dfdc;border-radius:4px;padding:12px 14px;margin:0;font-size:11.5px;line-height:1.75;font-family:ui-monospace,Menlo,monospace;overflow-x:auto;color:#1c2b2d;white-space:pre;}
+.asdemo-pre .asdemo-diff{background:#e6d5c8;border-radius:3px;padding:1px 4px;font-weight:600;}
+.asdemo-cap{font-size:10.5px;color:#5f7072;text-align:center;margin-top:5px;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
+</style>
+<script>
+(function () {
+  "use strict";
+  var W = 34, H = 21, CS = 16;
+  var SRC = { x: 3, y: 17 }, DST = { x: 30, y: 3 };
+  var walls = new Uint8Array(W * H);
+  (function () {
+    function rect(x0, y0, x1, y1) {
+      for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) walls[y * W + x] = 1;
+    }
+    rect(12, 0, 13, 13);
+    rect(16, 9, 30, 10);
+    rect(20, 14, 24, 16);
+  })();
+
+  function Solver(useH) {
+    this.useH = useH;
+    this.g = new Float64Array(W * H).fill(Infinity);
+    this.pred = new Int32Array(W * H).fill(-1);
+    this.closed = new Uint8Array(W * H);
+    this.rank = new Int32Array(W * H).fill(-1);
+    this.reached = new Uint8Array(W * H);
+    this.heap = [];
+    this.tie = 0;
+    this.expanded = 0;
+    this.done = false;
+    this.path = null;
+    var s = SRC.y * W + SRC.x;
+    this.g[s] = 0;
+    this.reached[s] = 1;
+    this.push(s);
+  }
+  Solver.prototype.h = function (n) {
+    if (!this.useH) return 0;
+    var x = n % W, y = Math.floor(n / W);
+    return Math.hypot(x - DST.x, y - DST.y);
+  };
+  Solver.prototype.push = function (n) {
+    var h = this.heap, k = this.g[n] + this.h(n);
+    h.push([k, this.tie++, n]);
+    var i = h.length - 1;
+    while (i > 0) {
+      var p = (i - 1) >> 1;
+      if (h[p][0] <= h[i][0]) break;
+      var t = h[p]; h[p] = h[i]; h[i] = t;
+      i = p;
+    }
+  };
+  Solver.prototype.pop = function () {
+    var h = this.heap, top = h[0], last = h.pop();
+    if (h.length) {
+      h[0] = last;
+      var i = 0;
+      for (;;) {
+        var l = 2 * i + 1, r = l + 1, m = i;
+        if (l < h.length && h[l][0] < h[m][0]) m = l;
+        if (r < h.length && h[r][0] < h[m][0]) m = r;
+        if (m === i) break;
+        var t = h[m]; h[m] = h[i]; h[i] = t;
+        i = m;
+      }
+    }
+    return top;
+  };
+  Solver.prototype.step = function () {
+    if (this.done) return;
+    var n = this.pop()[2];
+    if (this.closed[n]) return;
+    this.closed[n] = 1;
+    this.rank[n] = this.expanded;
+    this.expanded++;
+    if (n === DST.y * W + DST.x) {
+      this.path = [];
+      var c = n;
+      while (c >= 0) { this.path.push(c); c = this.pred[c]; }
+      this.done = true;
+      return;
+    }
+    var x = n % W, y = Math.floor(n / W);
+    for (var dy = -1; dy <= 1; dy++) {
+      for (var dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        var nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
+        var m = ny * W + nx;
+        if (walls[m]) continue;
+        if (dx && dy && (walls[y * W + nx] || walls[ny * W + x])) continue;
+        var c = (dx && dy) ? Math.SQRT2 : 1;
+        var ng = this.g[n] + c;
+        if (ng + 1e-9 < this.g[m]) {
+          this.g[m] = ng;
+          this.pred[m] = n;
+          this.reached[m] = 1;
+          this.push(m);
+        }
+      }
+    }
+  };
+
+  var cvD = document.getElementById("asdemo-cvD");
+  var cvA = document.getElementById("asdemo-cvA");
+  var ctxD = cvD.getContext("2d");
+  var ctxA = cvA.getContext("2d");
+  var cntD = document.getElementById("asdemo-cntD");
+  var cntA = document.getElementById("asdemo-cntA");
+  var note = document.getElementById("asdemo-note");
+  var playBtn = document.getElementById("asdemo-play");
+
+  var sd, sa, timer = null, playing = false, autoStarted = false;
+
+  function reset() {
+    if (timer) { cancelAnimationFrame(timer); timer = null; }
+    playing = false;
+    playBtn.textContent = "播放";
+    sd = new Solver(false);
+    sa = new Solver(true);
+    note.textContent = "";
+    draw();
+    updateCounts();
+  }
+
+  function drawSolver(ctx, s) {
+    ctx.clearRect(0, 0, W * CS, H * CS);
+    ctx.fillStyle = "#faf9f6";
+    ctx.fillRect(0, 0, W * CS, H * CS);
+    var i, x, y;
+    ctx.fillStyle = "#b9c3c0";
+    for (i = 0; i < W * H; i++) {
+      if (walls[i]) { x = (i % W) * CS; y = Math.floor(i / W) * CS; ctx.fillRect(x, y, CS, CS); }
+    }
+    for (i = 0; i < W * H; i++) {
+      if (!s.reached[i]) continue;
+      x = (i % W) * CS; y = Math.floor(i / W) * CS;
+      if (s.closed[i]) {
+        var t = s.rank[i] / Math.max(1, s.expanded - 1);
+        var r = Math.round(157 + (47 - 157) * t);
+        var g = Math.round(191 + (107 - 191) * t);
+        var b = Math.round(178 + (82 - 178) * t);
+        ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
+      } else {
+        ctx.fillStyle = "#dde9e2";
+      }
+      ctx.fillRect(x + 1, y + 1, CS - 2, CS - 2);
+    }
+    if (s.path) {
+      ctx.strokeStyle = "#c2410c";
+      ctx.lineWidth = 3;
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      for (i = s.path.length - 1; i >= 0; i--) {
+        var n = s.path[i];
+        var px = (n % W) * CS + CS / 2, py = Math.floor(n / W) * CS + CS / 2;
+        if (i === s.path.length - 1) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+    }
+    ctx.fillStyle = "#1c2b2d";
+    ctx.beginPath();
+    ctx.arc(SRC.x * CS + CS / 2, SRC.y * CS + CS / 2, 4.5, 0, 7);
+    ctx.fill();
+    ctx.strokeStyle = "#c2410c";
+    ctx.lineWidth = 2.5;
+    ctx.beginPath();
+    ctx.arc(DST.x * CS + CS / 2, DST.y * CS + CS / 2, 4.5, 0, 7);
+    ctx.stroke();
+  }
+
+  function draw() {
+    drawSolver(ctxD, sd);
+    drawSolver(ctxA, sa);
+  }
+
+  function updateCounts() {
+    cntD.textContent = "已展开 " + sd.expanded + " 个节点" + (sd.done ? " · 路径代价 " + sd.g[DST.y * W + DST.x].toFixed(2) : "");
+    cntA.textContent = "已展开 " + sa.expanded + " 个节点" + (sa.done ? " · 路径代价 " + sa.g[DST.y * W + DST.x].toFixed(2) : "");
+    if (sd.done && sa.done) {
+      var ratio = sd.expanded / Math.max(1, sa.expanded);
+      note.textContent = "两者路径代价相同（同为最优）——展开节点 " + sd.expanded + " 对 " + sa.expanded + "（" + ratio.toFixed(1) + " 倍）";
+      playing = false;
+      playBtn.textContent = "播放";
+      if (timer) { cancelAnimationFrame(timer); timer = null; }
+    }
+  }
+
+  function frame() {
+    for (var i = 0; i < 3; i++) { sd.step(); sa.step(); }
+    draw();
+    updateCounts();
+    if (playing) timer = requestAnimationFrame(frame);
+  }
+
+  playBtn.addEventListener("click", function () {
+    if (sd.done && sa.done) reset();
+    if (playing) {
+      playing = false;
+      playBtn.textContent = "播放";
+      if (timer) { cancelAnimationFrame(timer); timer = null; }
+    } else {
+      playing = true;
+      playBtn.textContent = "暂停";
+      timer = requestAnimationFrame(frame);
+    }
+  });
+  document.getElementById("asdemo-stepb").addEventListener("click", function () {
+    if (playing) playBtn.click();
+    sd.step(); sa.step();
+    draw(); updateCounts();
+  });
+  document.getElementById("asdemo-reset").addEventListener("click", reset);
+
+  reset();
+  if (typeof IntersectionObserver === "function") {
+    var io = new IntersectionObserver(function (entries) {
+      if (entries[0].isIntersecting && !autoStarted) {
+        autoStarted = true;
+        io.disconnect();
+        playBtn.click();
+      }
+    }, { threshold: 0.4 });
+    io.observe(document.getElementById("asdemo"));
+  }
+})();
+</script>
+```
+
+读完计数再做一句话总结：**可采纳的 $h$ 不改变答案，只改变找答案的工作量**——两者都给出代价 35.73 的同一条最优路径，Dijkstra 为此关闭了 617 个节点，A\* 只关闭 312 个。car 路由 62 倍加速的来源就在这里：不是算得更快，是少算了很多。
+
+## 本系统的搜索
+
+系统的 $h$ 取"到终点集合的直线距离，除以该 profile 的速度上界"：
+
+$$
+h(n) = \frac{\max\!\big(0,\; d_{\text{geo}}(n,\, \text{终点质心}) - \text{终点半径}\big)}{v_{\max}}, \qquad
 v_{\max}^{\text{foot}} = v + 0.1,\quad v_{\max}^{\text{bike}} = v + 0.5,\quad v_{\max}^{\text{car}} = \frac{130\ \text{km/h}}{3.6}
 $$
 
-foot 与 bike 的下界紧得贴身（$h$ ≈ 真实成本的九成），搜索被压进一条走廊；car 的下界松（城市实际速度远低于 130），走廊宽——这正是 car 必须再叠第二层的原因。第二层是早停上界：第一个终点标签沉降、成本为 $C$ 之后，搜索在
+距离减去终点集合的半径（多个终点候选的包络），保证对全部终点可采纳；除以速度上界，保证任何实际边代价的累加追不上它。foot 与 bike 的上界紧（$h$ 约为真实成本的九成），走廊窄；car 的上界松（城市实际车速远低于 130 km/h），走廊宽——这正是 car 还要叠第二层的原因。
+
+第二层是早停上界：第一个终点以成本 $C$ 被弹出后，搜索在
 
 $$
 \text{bound} = \min\!\big(2C + \hat{u}(\min(d_{\text{beeline}}, 1000)),\; C + \hat{u}(10^4)\big)
 $$
 
-处封顶（$\hat{u}$ 是各 profile 的成本上界速率）。全部终点沉降或 $g$ 越界即停——"找到一条足够好的路"早于"证明它最优"。
+处封顶（$\hat{u}$ 是各 profile 的成本上界速率）。全部终点被弹出或 $g$ 超过 bound 即停——"找到一条足够好的路"先于"证明它最优"。加上 `max` 的成本域截断，三层从宽到窄：max 圈定成本域，A\* 把展开压进走廊，早停让走廊在第一条路出现后收口。
 
 ```{=html}
 <svg viewBox="0 0 700 215" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="Dijkstra 圆盘 vs A* 走廊">
@@ -40,11 +379,11 @@ $$
     <text x="185" y="205">纯截断 Dijkstra：以起点为心各向同性膨胀</text>
     <text x="515" y="205">A*（紧 h）：以起终点为焦点的走廊</text>
   </g>
-  <text x="350" y="30" font-size="11.5" fill="#c2410c" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">沉降集的形状：各向同性的圆盘，被可采纳启发式压成起终点走廊——car 62 倍加速的全部来源</text>
+  <text x="350" y="30" font-size="11.5" fill="#c2410c" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">展开范围：各向同性的圆盘，被可采纳启发式压成起终点走廊</text>
 </svg>
 ```
 
-## 成本即函数
+## 边的代价：运行期函数
 
 展开一条边时，代价由 profile 当场计算——这就是"成本即函数"的落地。三个 profile 的算式：
 
@@ -58,14 +397,14 @@ c_{\text{car}} = \mathrm{round}\!\big(\tfrac{3.6\,d}{v_{\text{lim}}}\big) \cdot 
 c_{\text{uturn}} = 120
 $$
 
-步行者被大路减速、被侧路惩罚、把自行车道当备胎；汽车被 destination-only 的道路课以五倍重税。电梯节点统一收 90 秒——换乘的成本。轮椅是 foot 的一个布尔变体：台阶直接不可行。**这些函数改变的是搜索的形状，不是数据的形状**——第 2 章的数组对此一无所知。
+行人遇到大路减速、走独立人行道加 45 秒、无步行设施的路加 90 秒；汽车遇到 destination-only 的路段按五倍计价再加 120 秒。电梯节点统一收 90 秒——换乘的时间。轮椅是 foot 的一个布尔变体：台阶直接不可通行。**这些函数改变的是搜索的形状，不是数据的形状**——第 2 章的数组对此一无所知。
 
-## 汽车的例外：状态即槽位
+## car 的掉头状态
 
-car 有一个其余 profile 没有的难题：掉头。要惩罚掉头，就必须记得"从哪条 way、朝哪头到达"——节点 $n$ 的状态是（到达 way 在 `node_ways` 里的槽位, 方向），掉头即从同一 way 反方向离开，课 120 秒。
+car 有一个其余 profile 没有的问题：掉头。要惩罚掉头，就必须记得"从哪条 way、朝哪头到达"——节点 $n$ 的状态是（到达 way 在 `node_ways` 里的槽位, 方向），掉头即从同一 way 反方向离开，加 120 秒。
 
 状态空间有明确上限：way 槽位至多 32 个、乘两个方向共 64 个状态（引用 way 超限的节点截断），字典版搜索用扁平键 $n \cdot 64 + \text{state}$ 承载它。
 
-但也提供了关掉它的钥匙：`uturn: false` 请求参数把 car 折叠成纯节点键——**路径仍然合法，只是不再对掉头课税**，换来的是数组化快路径（出边表 + 预计算边成本，p50 从 394 毫秒降到 16 毫秒）。语义换速度的阀门开在 API 层，默认关着——正确性优先，是路由器对用户的礼貌。
+系统也提供了关掉它的开关：`uturn: false` 请求参数把 car 折叠成纯节点键——**路径仍然合法，只是不再对掉头计价**，换来的是数组化快路径（出边表 + 预计算边成本，p50 从 394 毫秒降到 16 毫秒）。语义换速度的开关开在 API 层，默认关闭——正确性优先。
 
-最后是一句诚实的注脚：不可达查询的证伪必须烧完整整个成本域——car 开掉头检测时，一条注定失败的查询 p95 是 140 秒。A\* 聚焦的是"找到"，对"证明不存在"无能为力；关掉 uturn 后同类查询 1.7 秒。这个不对称写在基准章（第 7 章），药方也在那里。
+最后是一个如实的注脚：不可达查询的证伪必须烧完整个成本域——car 开掉头检测时，一条注定失败的查询 p95 是 140 秒。A\* 聚焦的是"找到"，对"证明不存在"无能为力；关掉 uturn 后同类查询 1.7 秒。这个不对称写在基准章（第 7 章），对策也在那里。
