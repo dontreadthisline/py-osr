@@ -4,37 +4,39 @@
 1.5 GB 的 PBF 要在五分钟内变成数组——多进程怎么分？为什么子进程越笨越好，父进程反而要抢最重的活？
 :::
 
-抽取是一条三段管线：两遍扫描（节点标签、way 收集）加一段全向量化的后处理。后处理是 numpy 的主场——路由节点判定（引用计数 + blocking 并集）、CSR 转置、haversine 距离、并查集连通分量（钩接 + 指针倍增，2.1 秒，划分与 scipy 逐点一致）、way 包围盒——全部数组进数组出，21 秒。
+抽取是一条三段管线：两遍扫描（way 收集与节点标签）加一段全向量化的后处理。后处理是 numpy 的主场——路由节点判定（引用计数 + blocking 并集）、CSR 转置、haversine 距离、并查集连通分量（钩接 + 指针倍增，2.1 秒，划分与 scipy 逐点一致）、way 包围盒——全部数组进数组出，21 秒。
 
 真正的问题是并行。PBF 是块状交织的：way 块与节点块交错存放，读 way 必须路过节点。第一版设计让每个子进程自带 osmium 位置索引——六个子进程各 3.6 GB，触到内存墙，吞吐掉到 8%。教训写成了一条设计规则：**子进程要轻，重活留给能共享内存的那个进程**。
 
 ```{=html}
-<svg viewBox="0 0 700 190" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="抽取分片时间线">
+<svg viewBox="0 0 700 200" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="抽取分片时间线">
   <defs><marker id="ar6" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
-  <g stroke="#9aa8a9" stroke-width="1"><path d="M60 20 V 170"/><path d="M360 20 V 170"/><path d="M440 20 V 170"/><path d="M640 20 V 170"/></g>
+  <g stroke="#9aa8a9" stroke-width="1"><path d="M60 20 V 168"/><path d="M360 20 V 168"/><path d="M440 20 V 168"/><path d="M640 20 V 168"/></g>
   <g font-size="9.5" fill="#9aa8a9" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">
     <text x="60" y="14">t=0</text><text x="360" y="14">t≈195s</text><text x="440" y="14">t≈230s</text><text x="640" y="14">t≈316s</text>
   </g>
   <g fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.3">
-    <rect x="62" y="30" width="296" height="26" rx="3"/><rect x="62" y="62" width="296" height="26" rx="3"/>
-    <rect x="62" y="94" width="296" height="26" rx="3"/><rect x="62" y="126" width="296" height="26" rx="3"/>
+    <rect x="62" y="30" width="296" height="26" rx="3"/>
+    <rect x="62" y="62" width="296" height="26" rx="3"/>
   </g>
   <g font-size="10" fill="#1c2b2d" font-family="ui-monospace,Menlo,monospace">
-    <text x="70" y="47">子进程 0：读 PBF + 1/6 way 解析</text>
-    <text x="70" y="79">子进程 1…5：同样轻量（各 ~55 MB）</text>
-    <text x="70" y="111">父进程：C++ 位置索引（并发）</text>
-    <text x="70" y="143">节点标签分片（第二波）</text>
+    <text x="70" y="47">way 分片子进程 ×6（各 ~55 MB，轻量）</text>
+    <text x="70" y="79">父进程：C++ 位置索引（并发执行）</text>
   </g>
   <g fill="#f5f4ef" stroke="#0e6b5c" stroke-width="1.3">
-    <rect x="362" y="30" width="76" height="122" rx="3"/><rect x="442" y="30" width="196" height="122" rx="3"/>
+    <rect x="362" y="94" width="76" height="26" rx="3"/>
+    <rect x="442" y="126" width="196" height="26" rx="3"/>
   </g>
   <g font-size="10" fill="#1c2b2d" font-family="ui-monospace,Menlo,monospace">
-    <text x="400" y="66" text-anchor="middle">归并</text><text x="400" y="80" font-size="9" fill="#5f7072" text-anchor="middle">排序/重映射</text>
-    <text x="540" y="66" text-anchor="middle">坐标解析（向量化）</text><text x="540" y="80" font-size="9" fill="#5f7072" text-anchor="middle">distinct id → 查表 → join</text>
-    <text x="540" y="104" font-size="9" fill="#5f7072" text-anchor="middle">后处理 21 s</text>
+    <text x="370" y="111">节点标签分片·第二波</text>
+    <text x="450" y="143">归并 + 坐标解析（向量化）</text>
+    <text x="450" y="155" font-size="9" fill="#5f7072">排序重映射 · 后处理 21 s · 落盘</text>
   </g>
-  <path d="M358 90 H 438" stroke="#0e6b5c" stroke-width="1.4" marker-end="url(#ar6)" fill="none"/>
-  <text x="350" y="182" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">571 s → 316 s（6 分片）——子进程不带位置索引，坐标由父进程用纯 C++ handler 建索引后统一解析</text>
+  <path d="M438 107 C 444 115, 444 125, 444 131" stroke="#0e6b5c" stroke-width="1.4" marker-end="url(#ar6)" fill="none"/>
+  <text x="500" y="163" font-size="8.5" fill="#9aa8a9" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">distinct id 查表 join</text>
+  <text x="60" y="115" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">节点标签分片在 way 分片归队后</text>
+  <text x="60" y="147" font-size="9.5" fill="#9aa8a9" font-family="'Kaiti SC','STKaiti',KaiTi,serif">才进同一进程池（串行第二波）</text>
+  <text x="350" y="192" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">571 s → 316 s（6 分片）——子进程不带位置索引，坐标由父进程建索引后统一解析</text>
 </svg>
 ```
 

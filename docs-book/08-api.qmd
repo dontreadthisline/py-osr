@@ -41,4 +41,4 @@
 | 404 | 不可达（`could not find a valid path`） |
 | 422 | 参数校验失败（经纬度越界、max 超限等，pydantic 逐字段报错） |
 
-CORS 全开（与原 osr-backend 一致，浏览器直连调试可用）。启动：`uv run py-osr api -d <graph 目录> [--workers N]`。
+CORS 全开（浏览器直连调试可用）。启动：`uv run py-osr api -d <graph 目录> [--workers N]`。

@@ -7,30 +7,37 @@
 先看一个反直觉的数字：全图 1,164 万个路由节点，落盘的数据里**没有一条边**。不是省略，是不存在——邻接被 way 的内部顺序隐含：节点 $n$ 的邻居，是它所在每条 way 里的前一个与后一个路由节点。
 
 ```{=html}
-<svg viewBox="0 0 700 240" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="way 即邻接：共享节点成为路由节点">
-  <defs><marker id="ar2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
+<svg viewBox="0 0 700 250" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="way 即邻接：共享节点成为路由节点">
+  <defs>
+    <marker id="ar2" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c2410c"/></marker>
+  </defs>
   <g stroke="#0e6b5c" stroke-width="1.8" fill="none">
-    <path d="M40 90 C 140 60, 260 60, 360 90 S 560 130, 660 100"/>
-    <path d="M120 200 C 220 170, 300 140, 360 90"/>
+    <path d="M40 70 C 150 40, 260 55, 350 100 C 440 130, 550 60, 660 65"/>
+    <path d="M130 215 C 210 185, 285 145, 350 100"/>
   </g>
-  <g fill="#fff" stroke="#9aa8a9" stroke-width="1.3">
-    <circle cx="40" cy="90" r="5"/><circle cx="360" cy="90" r="0"/>
-    <circle cx="660" cy="100" r="5"/><circle cx="120" cy="200" r="5"/>
+  <g fill="#fff" stroke="#9aa8a9" stroke-width="1.2">
+    <circle cx="160" cy="54" r="4"/><circle cx="253" cy="65" r="4"/>
+    <circle cx="468" cy="99" r="4"/><circle cx="575" cy="73" r="4"/>
+    <circle cx="214" cy="179" r="4"/>
   </g>
-  <circle cx="360" cy="90" r="7" fill="#c2410c" stroke="#fff" stroke-width="1.6"/>
-  <g font-size="10" fill="#5f7072" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">
-    <text x="36" y="72">A</text><text x="662" y="82">C</text><text x="116" y="222">D</text>
-    <text x="360" y="66" fill="#c2410c" font-weight="600">n</text>
+  <g fill="#fff" stroke="#5f7072" stroke-width="1.5">
+    <circle cx="40" cy="70" r="5.5"/><circle cx="660" cy="65" r="5.5"/><circle cx="130" cy="215" r="5.5"/>
+  </g>
+  <circle cx="350" cy="100" r="7" fill="#c2410c" stroke="#fff" stroke-width="1.6"/>
+  <g font-size="10.5" fill="#5f7072" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">
+    <text x="34" y="56">A</text><text x="664" y="50">C</text><text x="124" y="238">D</text>
+    <text x="368" y="88" fill="#c2410c" font-weight="600">n</text>
   </g>
   <g font-size="10.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">
-    <text x="200" y="45">way u（路由节点 A → n → C）</text>
-    <text x="215" y="196">way v（路由节点 D → n）</text>
+    <text x="245" y="28">way u（路由节点 A → n → C）</text>
+    <text x="205" y="243">way v（路由节点 D → n）</text>
   </g>
   <g stroke="#c2410c" stroke-width="1.4" fill="none" stroke-dasharray="4 3">
-    <path d="M336 94 L 300 122" marker-end="url(#ar2)"/><path d="M384 94 L 420 122" marker-end="url(#ar2)"/>
-    <path d="M352 76 L 322 60" marker-end="url(#ar2)"/><path d="M368 76 L 398 60" marker-end="url(#ar2)"/>
+    <path d="M330 96 C 282 78, 230 62, 168 54" marker-end="url(#ar2)"/>
+    <path d="M370 96 C 420 80, 490 78, 560 68" marker-end="url(#ar2)"/>
+    <path d="M334 108 C 300 132, 262 158, 210 184" marker-end="url(#ar2)"/>
   </g>
-  <text x="350" y="235" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">n 被两条 way 共享而成为路由节点——它的邻居是两路各自的前后件，边从未被写下</text>
+  <text x="350" y="235" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">n 的邻居 = 沿 way u 的 A 与 C、沿 way v 的 D——边从未被写下，它住在 way 的内部顺序里</text>
 </svg>
 ```
 
@@ -47,9 +54,9 @@
 | `node_ways` / `node_in_way` | 转置：节点 → (way, 节点在 way 内的位置) | 1,270 万项 |
 | `poly_*` | 折线坐标 + 每点的路由节点标记（未标记即普通点） | 1.09 亿点 |
 
-转置在抽取时一次算好、按 way 升序排序（与 C++ 逐位对齐）：搜索展开一个节点，就是读它 `node_ways` 的一段切片，然后对每条 way 取 `i−1` 与 `i+1`。**查询的每一次邻接访问，都是在为抽取时省下的建图开销付利息**——利息是四次数组下标，比指针追逐便宜。
+转置在抽取时一次算好、按 way 升序排序：搜索展开一个节点，就是读它 `node_ways` 的一段切片，然后对每条 way 取 `i−1` 与 `i+1`。**查询的每一次邻接访问，都是在为抽取时省下的建图开销付利息**——利息是四次数组下标，比指针追逐便宜。
 
-同一份节点数据还挂着楼层——室内路由的钥匙。楼层用 6 bit 编码，$v=0$ 表示"无楼层"，$v \ne 0$ 时数值为 $-8 + (v-1)/4$，即 0.25 层步进覆盖 $[-8, 7.5]$。台阶与坡道按 `from_level → to_level` 过渡，电梯按节点楼层集合跳转（一部电梯就是一个带多种出口的袖珍枢纽）。楼层的全部语义（`get_target_level` 的六条分支）原样移植自 C++——室内寻路错一层，就是错一栋楼。
+同一份节点数据还挂着楼层——室内路由的钥匙。楼层用 6 bit 编码，$v=0$ 表示"无楼层"，$v \ne 0$ 时数值为 $-8 + (v-1)/4$，即 0.25 层步进覆盖 $[-8, 7.5]$。台阶与坡道按 `from_level → to_level` 过渡，电梯按节点楼层集合跳转（一部电梯就是一个带多种出口的袖珍枢纽）。楼层判定的六条分支（`get_target_level`）承担全部室内语义——室内寻路错一层，就是错一栋楼。
 
 way 连通分量（共享路由节点的路归为一组，147,515 个分量）在匹配阶段用来剪枝：起点与终点若不在同一分量，这个起点候选直接跳过，搜索都不必开始。
 

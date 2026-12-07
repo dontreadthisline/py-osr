@@ -19,37 +19,42 @@ $$
 \text{bound} = \min\!\big(2C + \hat{u}(\min(d_{\text{beeline}}, 1000)),\; C + \hat{u}(10^4)\big)
 $$
 
-处封顶（$\hat{u}$ 是各 profile 的成本上界速率，与 C++ `astar.h` 同式）。全部终点沉降或 $g$ 越界即停——"找到一条足够好的路"早于"证明它最优"。
+处封顶（$\hat{u}$ 是各 profile 的成本上界速率）。全部终点沉降或 $g$ 越界即停——"找到一条足够好的路"早于"证明它最优"。
 
 ```{=html}
-<svg viewBox="0 0 700 210" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="Dijkstra 圆盘 vs A* 走廊">
+<svg viewBox="0 0 700 215" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="Dijkstra 圆盘 vs A* 走廊">
   <defs><marker id="ar4" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
-  <circle cx="180" cy="105" r="85" fill="#f4f4f2" stroke="#9aa8a9" stroke-width="1.4" stroke-dasharray="3 3"/>
-  <ellipse cx="470" cy="105" rx="180" ry="62" fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.6"/>
-  <g fill="#1c2b2d"><circle cx="100" cy="105" r="4.5"/><circle cx="640" cy="105" r="4.5"/></g>
-  <path d="M110 105 H 628" stroke="#9aa8a9" stroke-width="1.2" stroke-dasharray="2 5"/>
-  <g font-size="10.5" fill="#5f7072" font-family="ui-monospace,Menlo,monospace">
-    <text x="100" y="88" text-anchor="middle">起点</text><text x="640" y="88" text-anchor="middle">终点</text>
+  <circle cx="85" cy="112" r="88" fill="#f4f4f2" stroke="#9aa8a9" stroke-width="1.4" stroke-dasharray="3 3"/>
+  <path d="M95 112 H 283" stroke="#9aa8a9" stroke-width="1.2" stroke-dasharray="2 5"/>
+  <g fill="#1c2b2d"><circle cx="85" cy="112" r="4.5"/><circle cx="293" cy="112" r="4.5"/></g>
+  <g font-size="10.5" fill="#5f7072" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">
+    <text x="85" y="95">起点</text><text x="293" y="95">终点</text>
+  </g>
+  <ellipse cx="515" cy="112" rx="125" ry="58" fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.6"/>
+  <path d="M415 112 H 605" stroke="#9aa8a9" stroke-width="1.2" stroke-dasharray="2 5"/>
+  <g fill="#1c2b2d"><circle cx="405" cy="112" r="4.5"/><circle cx="625" cy="112" r="4.5"/></g>
+  <g font-size="10.5" fill="#5f7072" font-family="ui-monospace,Menlo,monospace" text-anchor="middle">
+    <text x="405" y="95">起点</text><text x="625" y="95">终点</text>
   </g>
   <g font-size="11" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">
-    <text x="180" y="205">纯截断 Dijkstra：各向同性膨胀</text>
-    <text x="470" y="185">A*（紧 h）：向终点聚焦的走廊</text>
+    <text x="185" y="205">纯截断 Dijkstra：以起点为心各向同性膨胀</text>
+    <text x="515" y="205">A*（紧 h）：以起终点为焦点的走廊</text>
   </g>
-  <text x="350" y="30" font-size="11.5" fill="#c2410c" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">同一 max 下，沉降集从圆盘缩成走廊——car 62 倍加速的全部来源</text>
+  <text x="350" y="30" font-size="11.5" fill="#c2410c" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">沉降集的形状：各向同性的圆盘，被可采纳启发式压成起终点走廊——car 62 倍加速的全部来源</text>
 </svg>
 ```
 
 ## 成本即函数
 
-展开一条边时，代价由 profile 当场计算——这就是"成本即函数"的落地。三个 profile 的算式（常数与 C++ 逐字一致）：
+展开一条边时，代价由 profile 当场计算——这就是"成本即函数"的落地。三个 profile 的算式：
 
 $$
-c_{\text{foot}} = \mathbb{1}[\neg\text{foot}]\cdot 90 + \mathbb{1}[\text{侧路}]\cdot 45 + \Big\lceil \tfrac{d}{v + \Delta} \Big\rceil,\quad
+c_{\text{foot}} = \mathbb{1}[\neg\text{foot}]\cdot 90 + \mathbb{1}[\text{侧路}]\cdot 45 + \mathrm{round}\!\big(\tfrac{d}{v + \Delta}\big),\quad
 \Delta = -0.2\,\mathbb{1}[\text{大路}] + 0.1\,\mathbb{1}[\text{禁机动车}]
 $$
 
 $$
-c_{\text{car}} = \Big\lceil \tfrac{3.6\,d}{v_{\text{lim}}} \Big\rceil \cdot (5\,\mathbb{1}[\text{destination}] + 1) + 120\,\mathbb{1}[\text{destination}], \qquad
+c_{\text{car}} = \mathrm{round}\!\big(\tfrac{3.6\,d}{v_{\text{lim}}}\big) \cdot (5\,\mathbb{1}[\text{destination}] + 1) + 120\,\mathbb{1}[\text{destination}], \qquad
 c_{\text{uturn}} = 120
 $$
 
@@ -57,7 +62,9 @@ $$
 
 ## 汽车的例外：状态即槽位
 
-car 有一个其余 profile 没有的难题：掉头。要惩罚掉头，就必须记得"从哪条 way、朝哪头到达"——节点 $n$ 的状态是 (到达 way 槽位, 方向)，共 32 槽（way 数超限截断，与 C++ 4 位槽位同语义）。字典版搜索用扁平键 $n \cdot 64 + \text{state}$ 承载它。
+car 有一个其余 profile 没有的难题：掉头。要惩罚掉头，就必须记得"从哪条 way、朝哪头到达"——节点 $n$ 的状态是（到达 way 在 `node_ways` 里的槽位, 方向），掉头即从同一 way 反方向离开，课 120 秒。
+
+状态空间有明确上限：way 槽位至多 32 个、乘两个方向共 64 个状态（引用 way 超限的节点截断），字典版搜索用扁平键 $n \cdot 64 + \text{state}$ 承载它。
 
 但也提供了关掉它的钥匙：`uturn: false` 请求参数把 car 折叠成纯节点键——**路径仍然合法，只是不再对掉头课税**，换来的是数组化快路径（出边表 + 预计算边成本，p50 从 394 毫秒降到 16 毫秒）。语义换速度的阀门开在 API 层，默认关着——正确性优先，是路由器对用户的礼貌。
 
