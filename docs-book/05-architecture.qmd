@@ -1,123 +1,43 @@
-# 包结构与依赖方向 {#sec-architecture}
+# 一次请求用到的内存 {#sec-architecture}
 
-::: {.callout-important title="本章问题"}
-约四千行代码分成一个包根与三个子包——依赖为什么一律指向包根？一次路由请求从 HTTP 进来、到 GeoJSON 返回，经过哪些部件、每件的职责边界在哪里？GIL 之下并发安全靠什么？哪些数据落盘、哪些只在内存，这条线为什么必须画在启动那一刻？
+进程刚报就绪，第一次骑行请求还要为整张图算一遍边成本。第二次请求可以直接复用这张表。要解释这段差距，先把系统按数据的寿命拆开。
+
+## 从磁盘到进程
+
+**离线产物**　`extract` 从 PBF 写出 `RoutingGraph`。服务只读清单和数组，不需要再开 PBF。清单的格式版本不匹配时，`RoutingGraph.load` 抛出异常。`poly_lat`、`poly_lng`、`poly_node`、`way_bbox` 用只读内存映射，其余数组直接加载。第一次遍历折线还要承担调页成本。
+
+**进程启动**　`cli/api.py` 先加载图，再调用 `PointIndex.build`。网格复用折线坐标，还要分配点到道路的映射和排序结果。接下来 `Router.__init__` 创建出边表，另复制两列路由节点坐标到 Python `array('f')`，分配搜索缓冲，初始化空缓存与锁。
+
+**首次使用某类快路径**　`_profile_edges` 用类名作键，缺失时调用 `build_profile_edges`。一份汽车成本表和一份骑行成本表可以同时常驻。HTTP 没有自定义骑速选项。若直接在 Python 中把不同速度的 `BikeProfile` 交给同一 Router，缓存键不会区分它们。
+
+**一次请求**　FastAPI 把输入交给同步处理函数。匹配结果、目标集合、堆和前驱链随请求变化。`create_app` 闭包持有 `ServiceState`，多个请求可以遇到同一个 Router。
+
+## 两条执行路径
+
+字典版用 `profile.neighbors` 逐条读当前节点的道路与位置，检查目标节点、通行方向、楼层或掉头，再产生 `Edge`。每次搜索新建成本字典和前驱字典。以默认汽车为例，F 到 E 经内部道路 1，从位置 2 退到 1。回溯所需的前驱标签、道路、两个位置和边成本都保存在字典中。
+
+数组版把这部分工作拆成三步。
+
+1. `EdgeTable.ptr` 按起点分组。`to` 存目标节点，`entry` 指回节点所属道路表的一项，`base` 标记位置增减。先退一位，再进一位，越界方向不产生边。街区有 8 对相邻位置，生成 16 条有向记录，单行标志稍后处理。
+2. `ProfileEdges` 提供边成本和两套搜索方向掩码。目标节点不可通行时写入 `INF_EDGE`。有了节点键，就能直接用节点号索引 `cost`、`pred` 和 `pred_src`。
+3. 最终由前驱边号找回 `entry`，读出道路和起始位置，结合 `base` 得到另一端。相邻节点的累计成本相减得到该段成本，用 `way_duration` 重新求旅时。
+
+::: {.callout-important title="快路径会漏掉哪些检查"}
+[build_profile_edges](https://github.com/dontreadthisline/py-osr/blob/main/src/py_osr/search.py) 检查目标节点与单行方向，却没有把 `way_bike` 或 `way_car` 合入中间边掩码。街区的 106 是步道。匹配时汽车会排除它，出边表里 C 到 H 这条边却有 646 秒的汽车成本和 427 秒的骑行成本。仅仅验证起末段无法保证中间段合法。切换 `uturn` 后，应逐段核对允许通行的方式。
 :::
 
-## 分包：包根与三个子包
+## 锁保护到什么时候
 
-代码的组织只有一个决定值得记住：**域模型在包根，三个子包各自向外**。包根住着八个模块——图容器（graph）、空间索引（spatial）、起终点匹配（matching）、成本模型（profiles）、搜索（search）、路由编排（route）、标签解析（tags）、类型（types）；三个子包是离线抽取（extract）、在线服务（api）、命令行入口（cli），各自负责一种与外部世界的交互方式。
+每个路由节点有一份 8 字节浮点成本和两个 4 字节前驱字段。按历史图的 11,643,151 个节点计算，三列合计 186,290,416 字节，约 178 MiB，另有记录写入位置的列表。若每次都清整表，短途查询也得写完这些内存。
 
-```{=html}
-<svg viewBox="0 0 700 320" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="py-osr 包结构与依赖方向">
-  <defs><marker id="ar5" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
-  <rect x="90" y="22" width="520" height="112" fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.5" rx="4"/>
-  <g font-size="12.5" fill="#1c2b2d" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif"><text x="350" y="44">域模型（包根）</text></g>
-  <g font-size="9.5" fill="#5f7072" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="350" y="64">graph · spatial · matching · profiles · search · route · tags · types</text>
-    <text x="350" y="80">RoutingGraph 不可变容器 · Router 服务对象</text>
-    <text x="350" y="96">A* 字典/数组双实现 · 出边表 · 成本函数</text>
-    <text x="350" y="112">纯 numpy 与标准库——不读 PBF，不碰 HTTP</text>
-  </g>
-  <g fill="#f5f4ef" stroke="#0e6b5c" stroke-width="1.4" rx="4">
-    <rect x="30" y="190" width="200" height="72"/><rect x="250" y="190" width="200" height="72"/><rect x="470" y="190" width="200" height="72"/>
-  </g>
-  <g font-size="11.5" fill="#1c2b2d" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="130" y="212">py_osr.extract</text><text x="350" y="212">py_osr.api</text><text x="570" y="212">py_osr.cli</text>
-  </g>
-  <g font-size="9.5" fill="#5f7072" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="130" y="230">collect / merge / postprocess</text><text x="130" y="244">离线：PBF -> CSR 落盘</text>
-    <text x="350" y="230">app / geojson / worker</text><text x="350" y="244">在线：FastAPI + 多 worker</text>
-    <text x="570" y="230">extract / api / bench</text><text x="570" y="244">唯一装配入口</text>
-  </g>
-  <g stroke="#0e6b5c" stroke-width="1.5" fill="none">
-    <path d="M130 188 V 140" marker-end="url(#ar5)"/><path d="M350 188 V 140" marker-end="url(#ar5)"/><path d="M570 188 V 140" marker-end="url(#ar5)"/>
-  </g>
-  <text x="350" y="292" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">依赖一律向内：extract 与 api 互相零 import，共享的只有包根；cli 是唯一同时引用三者的装配点</text>
-</svg>
-```
+`run_astar_fast` 只把写过的位置追加到 `_touched`，同一位置可能重复。返回的 `FastResult` 仍引用共享数组。因此 `_search_lock` 从搜索一直覆盖终点选择、回溯和正常返回前的 `reset`。复位按触及列表恢复哨兵，再清空列表。若提前解锁，下一次请求就能改写尚未读完的前驱。
 
-依赖规则不是口头约定，是可验证的 import 图：`py_osr.api` 与 `py_osr.extract` 互相零引用（`grep -rn "import" src/py_osr/api` 可证），两者都只从包根取域模型；`py_osr.cli` 是唯一同时引用三个子包的地方。每个子包的职责边界可以列成一张拥有/禁止表：
+匹配和首次建成本表在锁外，两个同时到来的冷请求可能重复建表。字典搜索不使用这把锁。`--workers` 大于 1 时，通过 `PY_OSR_DATA` 将目录交给 `api.worker:app`，各进程独立构造服务和缓存。评估内存时要区分可共享的映射页和每进程独有的数组。
 
-| 模块 | 拥有 | 禁止 |
-| ---- | ---- | ---- |
-| 包根（域模型） | 图容器、索引、匹配、成本、搜索、编排的全部规则 | 任何 I/O：不读 PBF、不碰 HTTP |
-| `py_osr.extract` | PBF 解析、多进程分片、CSR 构建与落盘 | 知道图往哪去（不 import api） |
-| `py_osr.api` | 端点、pydantic 校验、GeoJSON 翻译、多 worker | 知道图怎么来（不 import extract） |
-| `py_osr.cli` | 三个命令、装配与进程生命周期 | 业务规则 |
+## 回到客户端的四段线
 
-在线/离线的分离因此不是部署姿态，而是依赖事实：API 服务进程不需要知道图怎么来的，抽取进程不需要知道图往哪去。三个子包可以各自演进——换掉 Web 框架不动抽取，换掉 PBF 解析器不动端点——只要包根的域模型稳定。而包根稳定的保证恰恰是它的零依赖：不依赖 Web 框架、不做 I/O，`RoutingGraph` 只是一组不可变数组加 save/load。
+正向请求先保存终点接入段，沿前驱从 D 回到 E、F，最后补起点段并反转段列表。真实道路段用折线位置切片，逆序走时把点也逆序取出。虚拟段用匹配保存的路径，包含投影点，通常没有原始查询坐标。起点到投影的横向距离已经计入里程。
 
-## 一次路由请求的一生
+`RoutePath.cost` 是搜索与接出的合计，`duration` 是分段旅时之和。虚拟段把接入成本同时写作旅时，因此带惩罚的接入段也会影响输出时间。GeoJSON 顶层只给总旅时和距离，分段给成本。把某段的成本直接解释成那段实走秒数，可能读错结果。
 
-以 `POST /api/route` 为例，看一次请求穿过哪些部件：
-
-```{=html}
-<svg viewBox="0 0 700 310" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="一次路由请求的部件穿越">
-  <defs>
-    <marker id="ar8" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker>
-    <marker id="ar8g" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#9aa8a9"/></marker>
-  </defs>
-  <g fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.4">
-    <rect x="30" y="28" width="100" height="46" rx="4"/><rect x="155" y="28" width="105" height="46" rx="4"/>
-    <rect x="290" y="28" width="115" height="46" rx="4"/><rect x="435" y="28" width="125" height="46" rx="4"/>
-    <rect x="590" y="28" width="80" height="46" rx="4"/>
-  </g>
-  <g font-size="11" fill="#1c2b2d" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="80" y="47">HTTP JSON</text><text x="207" y="47">pydantic 校验</text><text x="347" y="47">匹配 ×2</text>
-    <text x="497" y="47">A*（锁内串行）</text><text x="630" y="47">GeoJSON</text>
-    <text x="80" y="64" font-size="8.5" fill="#5f7072">app.py</text><text x="207" y="64" font-size="8.5" fill="#5f7072">app.py</text>
-    <text x="347" y="64" font-size="8.5" fill="#5f7072">matching.py</text><text x="497" y="64" font-size="8.5" fill="#5f7072">search.py</text>
-    <text x="630" y="64" font-size="8.5" fill="#5f7072">geojson.py</text>
-  </g>
-  <g stroke="#0e6b5c" stroke-width="1.4" fill="none">
-    <path d="M130 51 H 149" marker-end="url(#ar8)"/><path d="M260 51 H 284" marker-end="url(#ar8)"/>
-    <path d="M405 51 H 429" marker-end="url(#ar8)"/><path d="M560 51 H 584" marker-end="url(#ar8)"/>
-  </g>
-  <rect x="30" y="150" width="640" height="104" fill="#f5f4ef" stroke="#0e6b5c" stroke-width="1.4" rx="4"/>
-  <text x="350" y="172" font-size="12" fill="#1c2b2d" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">Router（route.py）——常驻服务对象</text>
-  <g fill="#faf9f6" stroke="#0e6b5c" stroke-width="1.2">
-    <rect x="45" y="184" width="140" height="56" rx="3"/><rect x="195" y="184" width="140" height="56" rx="3"/>
-    <rect x="345" y="184" width="150" height="56" rx="3"/><rect x="505" y="184" width="150" height="56" rx="3"/>
-  </g>
-  <g font-size="9.5" fill="#1c2b2d" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="115" y="206">RoutingGraph</text><text x="115" y="220" font-size="8.5" fill="#5f7072">事实 · mmap</text>
-    <text x="265" y="206">PointIndex 网格</text><text x="265" y="220" font-size="8.5" fill="#5f7072">派生 · 匹配用</text>
-    <text x="420" y="206">EdgeTable + 边成本</text><text x="420" y="220" font-size="8.5" fill="#5f7072">派生 · 快路径</text>
-    <text x="580" y="206">SearchBuffers</text><text x="580" y="220" font-size="8.5" fill="#5f7072">只复位写过的下标</text>
-  </g>
-  <g stroke="#9aa8a9" stroke-width="1.2" fill="none" stroke-dasharray="3 3">
-    <path d="M265 148 V 122" marker-end="url(#ar8g)"/><path d="M420 148 V 78" marker-end="url(#ar8g)"/>
-  </g>
-  <text x="350" y="292" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">同步 handler 进线程池；计算全在 Router 内完成，HTTP 层只做翻译</text>
-</svg>
-```
-
-1. **接口层**（`api/app.py`）把 JSON 翻译成领域输入：pydantic 校验经纬度范围与枚举，未知 profile / direction 在这里挡下（400），参数缺失或越界走 422。路由不做任何业务判断——`routing` 参数只接受 `dijkstra`，多算法的口子留给未来。
-2. **编排层**（`route.py` 的 `Router.route`）先做一次直连检查（起终点相距不足 8 米时直接连线返回），然后起终点各做一次 `match`（网格索引 + 沿路找节点，第 3 章），产出按距离排序的起终点候选。
-3. **搜索层**由 profile 自己选路径：`profile.fast_search` 为真（bike、关掉头检测的 car）走数组化快路径——出边表 + 预计算边成本 + 复用缓冲，在锁内串行；否则（foot、开掉头检测的 car）走字典路径——扁平键 + 前驱字典。每个起点候选跑一场搜索，全部终点候选登记为目标，首个终点确定后套早停上界（第 4 章）。
-4. **重建**：胜出的终点候选沿前驱链回溯成 `Segment` 序列（起终点虚拟段 + way 段），`geojson.py` 把它翻译成 FeatureCollection——坐标、楼层、每段成本与距离，一次翻译完成。
-
-数据形态的三次翻译——JSON → 领域输入 → 搜索标签 → GeoJSON——每层只认识相邻的形态。换掉 HTTP（加 gRPC 入口）不动搜索；换掉输出格式（MVT）不动匹配。
-
-## 并发模型：GIL 的现实
-
-并发设计从三个事实出发，不回避任何一个：
-
-- **handler 是同步函数**，FastAPI 自动放入线程池——事件循环不被纯计算阻塞，这是把路由计算放进异步框架时开销最小的做法。
-- **搜索缓冲不能每请求分配**。成本表、前驱表合计约 140 MB，于是 `Router` 持有一把锁（`_search_lock`），快路径搜索在锁内串行复用同一组缓冲。GIL 之下 Python 层本就无真并行，锁只防数据竞争，不额外损失并行度。缓冲的复位只处理被写过的下标：搜索记录它写过的节点下标，结束后只把这些格子写回哨兵——分配一次，复用到底。
-- **吞吐扩展靠进程**。`--workers N`（uvicorn factory，spawn 语义）让每个 worker 独立加载图与派生结构，内存按 worker 数线性增长（约 5 GB/worker）。这是文档里明写的代价：进程级并行绕开 GIL，也绕不开内存复制。
-
-单 worker 优化的是延迟（锁内串行但缓冲零分配），多 worker 扩展的是吞吐（内存随 worker 数线性增长）——选择依据只有一个：内存预算。
-
-## 事实与派生：一条画在启动时的线
-
-架构里最重要的一条分界线在第 2 章末尾已经埋下：**落盘的是事实，内存里的是派生**。落盘的只有 47 个 `.npy`（2.5 GB）——路、节点、折线、楼层、标签的原始筛选结果。服务启动时从它派生出四样：折线点网格索引（约 12.7 秒）、全局出边表（约 4.1 秒）、profile 边成本缓存（首个快路径请求触发）、节点坐标表——合计约 17 秒的启动过程。
-
-这条线换来两个自由度：**数据格式演进时只需迁移事实层**（版本号在 manifest 里，不兼容即拒绝加载）；**查询方式演进时只需改派生层**（换个索引结构，落盘格式一字不动）。两个变化方向在一次重启里解耦——派生结构可以随时重建，内存是可回收的临时开销。
-
-折线数组以 mmap 落盘加载，按访问页换入——bbox 端点只触碰被查询的区域，全国数据不必全部驻留物理内存。
-
-## 服务边界
-
-对外只有 HTTP：四个业务端点加健康检查（第 8 章是全部契约）。不作为 SDK 分发（`py.typed` 不导出），mypy `--strict` 与零 `dict[str, Any]` 是给维护者的内部纪律，不是对外承诺——承诺全部收窄在四个端点上。鉴权、限流、用户体系不在边界内，归网关。部署形态是单机常驻进程：数据目录由 `-d` 指定，worker 数按内存预算，健康检查供探活与容量核对（1,164 万节点即全国数据已加载）。
+有了进程内的这张图，再倒回[抽取过程](06-extract.qmd)，可以看清哪些选择已经固定在磁盘上。

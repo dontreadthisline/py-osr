@@ -1,57 +1,47 @@
-# 系统概览 {#sec-intro}
+# 两条单行街 {#sec-intro}
 
-::: {.callout-important title="本章问题"}
-一个要装下全国路网、支持四种出行方式的路由服务，动手之前要先回答三个问题：路网以什么形态存在于内存？出行的代价属于数据还是属于计算？搜索在多大的世界里进行？本章交代系统的任务、规模，以及把后续七章串起来的三条设计立场。
-:::
-
-任务一句话可以说清：**OSM PBF 进，HTTP 路由出**。1.5 GB 的全国路网文件，变成一个常驻内存的服务，回答"从这一点到那一点，走哪条路、花多少秒"。四种出行方式（步行、轮椅、骑行、驾车）共用同一份数据；室内楼层与电梯、单行道与掉头惩罚，都要出现在这份答案里。
-
-规模不是玩具：8,323,806 条路、11,643,151 个路由节点、109,107,707 个折线点、185,977 个平台，全部来自真实抽取，后面的每个延迟数字都在这套数据上测得。
-
-## 一次路由的流程
-
-从文件到答案是一条单向流水线，四个阶段各有自己的时间量级：
+[测试夹具](https://github.com/dontreadthisline/py-osr/blob/main/tests/conftest.py)把六个路口排成两行。南街 100 按 A、B、C 记录，`oneway=yes`。北街 101 按 D、E、F 记录，`oneway=-1`，汽车要逆着记录顺序开。三条纵街双向通行。
 
 ```{=html}
-<svg viewBox="0 0 700 150" style="display:block;max-width:660px;margin:10px auto 6px;" role="img" aria-label="py-osr 数据流水线">
-  <defs><marker id="ar0" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#0e6b5c"/></marker></defs>
-  <g fill="#eef4f2" stroke="#0e6b5c" stroke-width="1.4" rx="4">
-    <rect x="30" y="45" width="110" height="44"/><rect x="200" y="45" width="120" height="44"/>
-    <rect x="380" y="45" width="120" height="44"/><rect x="560" y="45" width="110" height="44"/>
+<svg viewBox="0 0 360 222" style="display:block;width:100%;max-width:500px;margin:1em auto" role="img" aria-label="北街从 F 经 E 向 D 单行，南街从 A 经 B 向 C 单行。汽车从 C 旁北上绕行，行人从 C 沿南街向西。">
+  <g fill="none" stroke="#b6c3bd" stroke-width="6"><path d="M50 48H310V174H50ZM180 48V174"/></g>
+  <path d="M310 151V48H50V151" stroke="#0e6b5c" stroke-width="4" fill="none"/>
+  <path d="M310 151V174H50V151" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 4" fill="none"/>
+  <path d="M106 48l12 -7v14zM236 48l12 -7v14z" fill="#0e6b5c"/>
+  <g fill="#1c2b2d"><circle cx="50" cy="48" r="5"/><circle cx="180" cy="48" r="5"/><circle cx="310" cy="48" r="5"/><circle cx="50" cy="174" r="5"/><circle cx="180" cy="174" r="5"/><circle cx="310" cy="174" r="5"/></g>
+  <g text-anchor="middle" font-size="14" fill="#1c2b2d">
+    <text x="50" y="28">D</text><text x="180" y="28">E</text><text x="310" y="28">F</text>
+    <text x="50" y="202">A</text><text x="180" y="202">B</text><text x="310" y="202">C</text>
+    <text x="25" y="93">102</text><text x="201" y="93">103</text><text x="335" y="93">104</text>
+    <text x="111" y="77" fill="#0e6b5c">101 汽车</text><text x="248" y="202" fill="#c2410c">100 步行</text>
+    <text x="80" y="150">终点</text><text x="280" y="150">起点</text>
   </g>
-  <g font-size="11" fill="#1c2b2d" text-anchor="middle" font-family="ui-monospace,Menlo,monospace">
-    <text x="85" y="63">OSM PBF</text><text x="85" y="78" font-size="9" fill="#5f7072">1.5 GB 全国</text>
-    <text x="260" y="63">numpy CSR</text><text x="260" y="78" font-size="9" fill="#5f7072">2.5 GB · 47 数组</text>
-    <text x="440" y="63">Router</text><text x="440" y="78" font-size="9" fill="#5f7072">网格索引 + 出边表</text>
-    <text x="615" y="63">HTTP</text><text x="615" y="78" font-size="9" fill="#5f7072">4 端点</text>
-  </g>
-  <g font-size="10.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">
-    <text x="165" y="40">抽取（离线 · 316 s）</text><text x="350" y="40">加载 + 派生（17 s）</text><text x="522" y="40">路由（p50 16–394 ms）</text>
-  </g>
-  <g stroke="#0e6b5c" stroke-width="1.5" fill="none">
-    <path d="M140 67 H 194" marker-end="url(#ar0)"/><path d="M320 67 H 374" marker-end="url(#ar0)"/>
-    <path d="M500 67 H 554" marker-end="url(#ar0)"/>
-  </g>
-  <text x="350" y="125" font-size="11.5" fill="#5f7072" text-anchor="middle" font-family="'Kaiti SC','STKaiti',KaiTi,serif">落盘的只有中间一段——右边的派生结构可随时从它重建</text>
 </svg>
 ```
 
-抽取把 PBF 读成 47 个 numpy 数组（2.5 GB）落盘；服务启动时加载事实、重建派生结构（网格索引、出边表，约 17 秒）；此后每个请求在内存里完成两次坐标匹配加一次搜索。落盘的只有中间一段——这个"事实/派生"的分界是第 5 章架构的基础。
+绿实线是汽车路线，橙虚线是步行路线。图里省略了 C 向东接出的步道和室内通道。实际坐标离两条纵街各约 8 米，图中把它们画在投影位置。
 
-## 三条设计原则
+## 先按路口算一遍
 
-**路即数据**——路网不编译成图，只筛选成数组：路由节点是被两条以上路共享的 OSM 节点，邻接是路内前后关系。数据形态与出行方式无关：换 profile，数据一个字节不动。
+汽车从 104 接入，往南到 C 很近，往北到 F 要走一公里多。到了 C 却不能沿 100 向西。若再沿 104 向北开，先前南下的距离就白走了。直接到 F，然后经 E 到 D，再沿 102 去终点，四段就齐了。
 
-**成本即函数**——可达与代价不是图的属性，是 way 属性上的运行期函数：步行避开大路，汽车避开目的地路段，轮椅不走台阶。加一种出行方式，加的是函数，不是内存。
+| 路段 | 米 | 秒 |
+|:---|---:|---:|
+| 起点接到 F | 1,065 | 192 |
+| F 到 E | 852 | 153 |
+| E 到 D | 853 | 154 |
+| D 接到终点 | 1,065 | 192 |
+| 合计 | 3,835 | 691 |
 
-**截断即语义**——搜索以秒为界（`max` 是成本域上界，不是距离预算）；起终点先匹配再进图（坐标投影到路上，向两侧走到最近的路由节点）。一次路由 = 两次坐标匹配 + 一次有上界的 A\* 搜索。
+这几条住宅街用 20 km/h 计价。F 到 E 花 $852\times3.6/20=153.36$ 秒，取整为 153。隔壁 853 米的路段取整后多 1 秒。代码先对每段取整，再相加。
 
-三条原则各自展开成章：数据模型（第 2 章）、起终点匹配（第 3 章）、有界搜索（第 4 章）。它们合起来指向同一个工程判断：**图只在查询时存在，不需要在加载时建好**——不必为任何出行方式预建代价拓扑，一份数据加一组函数就是全部实现。
+换成行人，`FootProfile.way_cost` 不按汽车的单行方向过滤。两段接入各 64 米，两段南街各 853 米。按每秒 1.2 米算，$2\times53+2\times711=1528$ 秒。选 `wheelchair` 后路径相同，默认每秒 0.8 米，合计 2,292 秒。骑车则沿北街，合计 914 秒。
 
-## 工程约束
+## 请求经过的四个地方
 
-约束本身是设计的一部分。运行期是现代 Python（3.14），全部数值计算落在 numpy 数组上，唯一的 C++ 边界留给 PBF 解析（osmium）；严格类型检查（mypy `--strict` 零错误）与端到端测试（pytest 43 例，合成 PBF 走完整管线）兜底重构。服务框架是 FastAPI + pydantic 校验，CLI 是 typer，依赖与构建用 uv。对外只导出 HTTP 接口，不作为 SDK 分发——CLI 只是运维入口，不是产品形态。
+1. `api/app.py` 将请求转成出行规则和两个 `RouteLocation`。不足 8 米的请求在 `Router.route` 开头直接返回，本例继续。
+2. `matching.py` 为起终点各找一列候选道路。每条路最多给出两个接入节点。到 C 和到 F 的成本同时进入搜索。
+3. `search.py` 弹出标签，按允许的方向更新邻居。`route.py` 再加上从候选节点离开路网的成本。只看最先到达哪个路口还选不出完整路线。
+4. `api/geojson.py` 把回溯得到的段交给客户端。接入段的 `way` 为空，输出编号为 0，因此按编号过滤掉 0 会丢掉 2,130 米。
 
-## 能力边界
-
-一本诚实的设计书同样应该写清楚没做的事。本系统不覆盖：转向限制（turn restriction）、条件限制、公交/铁路/重型车辆 profile、双向搜索。它们是覆盖面问题而非性能问题，取舍与细节记在 `docs/migration.md`——第 2–8 章只讲做了的部分，并且每条设计承诺都拿数字对账，包括没兑现的那几条。
+下一步在[数组中找出 F 和 E](02-data-model.qmd)。这里用字母指路口，代码有三种不同的编号，混用它们会让路线跳到另一条街。

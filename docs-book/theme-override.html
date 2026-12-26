@@ -93,4 +93,37 @@ code span.kw { color: var(--ia-accent-deep) !important; }
   font-family: var(--evt-kai);
   color: var(--dim, #5f7072);
 }
+/* 展开侧栏时给抽屉把手留出空隙，翻页链接与正文对齐。 */
+@media (min-width: 992px) {
+  body:not(.gen-reading) #quarto-content > main.content,
+  body:not(.gen-reading) #quarto-content > .page-navigation {
+    box-sizing: border-box;
+    padding-inline: 24px;
+  }
+}
+main.content :not(pre) > code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+main.content table.table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+}
+
+
+main.content .asdemo-fig, .asstep-code { min-width: 0; }
+main.content .asdemo-fig { max-width: 100%; }
+main.content .asdemo-pre, main.content .asstep-code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.65;
+}
+main.content .asstep-code span { display: block; }
+main.content .asstep-code span.hl { color: #402c1d; }
+main.content .asstep-ctrl button, main.content .asdemo-ctrl button {
+  min-height: 36px;
+  font-size: 13px;
+}
+main.content .katex-display { overflow-x: auto; padding-block: .3em; }
 </style>

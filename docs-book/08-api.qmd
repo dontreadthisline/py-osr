@@ -1,44 +1,58 @@
-# 接口参考 {#sec-api}
+# 请求、响应与排错 {#sec-api}
 
-::: {.callout-note title="契约优先"}
-本章是人读的摘要；机器可读的契约在运行时 `/docs`（FastAPI 内建 OpenAPI）。四个业务端点均 `POST`，前缀 `/api`。鉴权、限流、用户体系由网关承担，不在本服务边界内。
-:::
+按[仓库示例](https://github.com/dontreadthisline/py-osr#在测试街区跑一遍)生成测试街区并启动服务。访问服务的 `/docs` 可查看交互接口，`/openapi.json` 提供模型。先发 `GET /api/health`，应得 `{"status":"ok","n_ways":7,"n_nodes":7}`。这只表明图已经加载，不验证某两点能否连通。
 
-## 路径规划
+## 发出西行请求
 
-`POST /api/route` —— 一次坐标到坐标的完整路由，返回 GeoJSON FeatureCollection。
+向 `POST /api/route` 发送以下 JSON。
 
-| 参数 | 类型 | 说明 |
-| ---- | ---- | ---- |
-| start / destination | `{lat, lng, level?}` | 起终点；level 为室内楼层（缺省无楼层） |
-| profile | foot / wheelchair / bike / car | 出行方式，缺省 foot |
-| max | int | 成本域上界（秒），缺省 3600 |
-| direction | forward / backward | 反向查询（交换起终点的搜索语义） |
-| uturn | bool | car 专用：false 关闭掉头检测（键折叠快路径），默认 true |
-| footSpeed | float? | 步行速度覆盖（m/s） |
+```json
+{
+  "start": {"lat": 39.9005, "lng": 116.4199},
+  "destination": {"lat": 39.9005, "lng": 116.4001},
+  "profile": "car",
+  "max": 3600
+}
+```
 
-响应 metadata 携带 `duration`（秒）与 `distance`（米）；每个 Feature 是一段路径，属性含 `level`、`osm_way_id`、`cost`、`distance`，起终点虚拟段的 `osm_way_id` 为 0。不可达返回 404。
+响应为 `FeatureCollection`。`metadata` 有 `duration`（秒）和 `distance`（米），这次分别为 691 和 3835.0。下面只摘第二个 Feature 的属性。
 
-## 图与楼层查询
+```json
+{"level":0.0,"osm_way_id":101,"cost":153,"distance":852}
+```
 
-`POST /api/levels` —— `{waypoints: [minLng, minLat, maxLng, maxLat]}`，返回 bbox 内出现的楼层列表（降序，0.0 表示无楼层）。
+它就是[第一章](01-intro.qmd)的 F 到 E。`geometry.type` 为 `LineString`，坐标按经度、纬度排列。第一个点约为 [116.4200, 39.9100]，下一个点约为 [116.4100, 39.9100]。`level` 取段的起始楼层。首末接入段的 `osm_way_id` 为 0。四段里程相加可得总距离。
 
-`POST /api/graph` —— 同样 bbox，返回区域内路由图（边 Feature + way 几何 Feature），属性含可达性、限速、单行、楼层——调试与可视化用途。
+## 一次只改一个字段
 
-## 平台
+- `start` 与 `destination` 必填。纬度范围 −90 至 90，经度范围 −180 至 180。`level` 可省略或填 null，显式数值会量化到四分之一层。
+- `profile` 默认为 `foot`。本例换 `wheelchair` 得 2,292 秒，换 `bike` 得 914 秒。保持 `car` 并加 `"uturn":false`，这条路线仍是 691 秒。默认 true 会对搜索中的掉头加价。
+- `max` 是 1 至 100,000 的整数，默认 3,600。常规路线总成本必须严格小于它。改成 1，本例得到 404。若再把终点改成起点，即使 `max` 仍为 1，也会返回一段 0 米、60 秒的直连。直线距离严格小于 8 米就进入这一分支，跨楼层也不会先查路。
+- `routing` 唯一接受的值为默认的 `dijkstra`。传 `astar` 会得到 400。实际堆序见[第四章](04-search.qmd)。
+- `direction` 默认 `forward`。`backward` 翻转通行判断和接入段方向。本例反向返回 1,834 米、332 秒，南街中间段顺序为 B → A、C → B，前一接入段却止于 A。段列表与单段点序没有完全对齐。需要相反行程时，交换起终点并重新发正向请求，检查相邻段首尾坐标。
+- `footSpeed` 用于步行和轮椅，模型允许大于 0 且不超过 10 的米每秒数值。步行请用大于 0.2 的速度。把本例改成 `foot` 且填 0.2，成功匹配后，早停余量计算会除以零并返回 500。更小的正值会让余量为负。轮椅显式填 1.2 也会被初始化逻辑改成 0.8。
 
-`POST /api/platforms` —— bbox（可选 `level` 过滤）内的公交/地铁平台，node 返回 Point、way 返回 LineString，`names` 为平台名（换行分隔）。
+## 用同一个框检查道路
 
-## 健康检查
+以下请求体可依次交给三个 POST 接口。`waypoints` 顺序是最小经度、最小纬度、最大经度、最大纬度。模型校验四个数，不替调用者调换上下界。
 
-`GET /api/health` —— `status` / `n_ways` / `n_nodes`，供探活与容量核对（1,164 万节点即全国数据已加载）。
+```json
+{"waypoints":[116.39,39.89,116.46,39.92]}
+```
 
-## 错误约定
+**`/api/levels`** 返回 [1.0, 0.0]。它汇总相交道路的起止楼层，先按编码去重，再转成数值降序排列。其他数据里可能同时有未标层与显式零层，输出就会有两个 0.0。
 
-| 状态码 | 语义 |
-| ---- | ---- |
-| 400 | 未知 profile / 未知 direction |
-| 404 | 不可达（`could not find a valid path`） |
-| 422 | 参数校验失败（经纬度越界、max 超限等，pydantic 逐字段报错） |
+**`/api/graph`** 返回 8 条 `edge` 和 7 条 `geometry`。按 `osm_way_id=101` 查，能看到 `oneway_car` 和 `oneway_reverse` 同时为真。`internal_id` 仅在当前图内使用。以道路外包框相交做筛选，返回整条几何，线本身未必经过小查询框。传 `level` 或 `profile` 都不会过滤这份图。当前 `is_parking` 取自平台标志，不能用来判断停车场。
 
-CORS 全开（浏览器直连调试可用）。启动：`uv run py-osr api -d <graph 目录> [--workers N]`。
+**`/api/platforms`** 在测试图上返回空集合。有数据时，点站台按坐标入框，线站台按所属道路外包框判断。可加 `level` 精确匹配编码。`properties` 中有 `type`、`platform_idx`、`level` 和换行分隔的 `names`。几何分别为 Point 和 LineString。三种查框请求都不按 `profile` 筛选。
+
+## 从状态码回查
+
+| 状态 | 先检查 |
+|:---|:-----------------|
+| 422 | 请求字段是否缺失、坐标是否越界、`max` 是否为 0、查询框长度是否为 4 |
+| 400 | 路线请求的 `profile`、`direction`、`routing` 拼写 |
+| 404 | 若 `detail` 为 `could not find a valid path`，依次检查图的覆盖、匹配半径、单行与楼层、成本上限 |
+| 500 | 先排除步速 0.2 的已知问题，再用同一份图和请求复现 |
+
+定位断路时，从一个很小的框开始看原始通行标志。再按[第三章](03-matching.qmd)检查坐标能接到哪两个节点。只提高 `max` 不能补回缺失的道路，也无法让被匹配阶段排除的方向重新出现。

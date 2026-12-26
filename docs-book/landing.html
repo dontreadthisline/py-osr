@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>不建图的路由 — py-osr</title>
-<meta name="description" content="基于 OSM PBF 的多 profile 路由服务设计之书：路即数据、成本即函数、截断即语义。被真实全国路网与基准对账验证的设计推理。">
+<title>从街角到路口 — py-osr</title>
+<meta name="description" content="py-osr 设计之书。从两条单行街出发，跟踪 OSM 抽取、坐标匹配、搜索与路线重建。">
 <style>
 :root {
   --ink: #1c2b2d; --dim: #5f7072; --faint: #9aa8a9;
@@ -47,7 +47,7 @@ nav .links a:hover { color: var(--accent); }
 .hero h1 .fade { color: var(--faint); }
 .hero .sub { margin: 22px auto 0; font-size: 18.5px; color: var(--dim);
   max-width: 620px; }
-.hero .thesis { margin: 44px auto 0; max-width: 720px;
+.hero .thesis { background: rgba(250,249,246,.82); margin: 44px auto 0; max-width: 720px;
   font-family: var(--serif); font-size: 17.5px; line-height: 2.2;
   border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
   padding: 26px 14px; text-align: left; }
@@ -124,17 +124,39 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
 .on .rise { opacity: 1; transform: none; }
 .on .rise.d1 { transition-delay: .12s; }
 .on .rise.d2 { transition-delay: .24s; }
+
+.roadfield { width: 100%; height: 100%; }
+.paradigm { min-width: 0; }
+.paradigm svg { max-width: 100%; height: auto; }
+.chap .d { color: var(--dim); }
+@media(max-width: 640px) {
+  nav .bar { padding: 10px 16px; align-items: center; }
+  nav .brand { font-size: 17px; }
+  nav .links { gap: 12px; font-size: 12px; }
+  nav .links a:first-child, .route { display: none; }
+  .hero .kicker { letter-spacing: 2px; }
+  .hero h1 { font-size: 35px; }
+  .wrap { padding-inline: 18px; }
+  .hero .sub { font-size: 16px; }
+  .hero .thesis { font-size: 16px; margin-top: 28px; padding: 18px 4px; line-height: 2; }
+  .hero .cta { margin-top: 36px; gap: 14px 20px; }
+  .cta-link { font-size: 16px; }
+  .insight,.chapters { padding-block: 38px; }
+  .paradigm { padding: 22px 8px; }
+  .chap { display:grid; grid-template-columns: 54px 1fr; gap: 4px 12px; }
+  .chap .d { grid-column: 2; text-align: left; margin: 0; }
+}
 </style>
 </head>
 <body>
 
 <nav>
   <div class="bar">
-    <div class="brand"><b>不建图</b>的路由</div>
+    <div class="brand"><b>py-osr</b> 设计之书</div>
     <div class="links">
       <a href="book.html" data-bl="1">设计之书</a>
       <a href="04-search.html" data-bl="1">搜索算法</a>
-      <a href="07-benchmark.html" data-bl="1">基准对账</a>
+      <a href="07-benchmark.html" data-bl="1">北京基准</a>
     </div>
   </div>
 </nav>
@@ -167,34 +189,30 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
     </g>
   </svg>
   <div class="wrap hero">
-    <div class="kicker">OPEN · STREET · ROUTER</div>
-    <h1>不建图<span class="fade">的</span>路由</h1>
-    <p class="sub">基于 OSM PBF 的多 profile 路由服务 —
-      一本被真实全国路网与基准对账检验过的设计之书</p>
+    <div class="kicker">PY-OSR  /  ROUTING</div>
+    <h1>从街角<span class="fade">到</span>路口</h1>
+    <p class="sub">py-osr 的路网、匹配与搜索</p>
     <div class="thesis">
-      大多数路由引擎的第一步是<b>建图</b>；这个系统从<b>不建图</b>开始。
-      八百三十万条路按 OSM 原生形态落进数组，路由节点是被共享的节点，邻接是路内前后关系——
-      <span class="mark">图从未被写下，只存在于搜索展开的那一刻</span>。
-      如何在一张从未显式存在的图上，找到一条最省时间的路，是全书唯一的问题。
+      从街区东头到西头，步行 <b>1,834 米</b>，开车却要 <span class="mark">3,835 米</span>。
+      同样两个坐标，为什么汽车先向北开？沿着这四段路线，看看 Python 怎样读入 OpenStreetMap，找到接入的路口，算出绕行的代价，再把折线交给地图。
     </div>
     <div class="cta">
-      <a class="cta-link" href="book.html" data-bl="1">读设计之书<span class="arr">-&gt;</span></a>
-      <a class="cta-link" href="07-benchmark.html" data-bl="1">看基准对账<span class="arr">-&gt;</span></a>
-      <a class="cta-link" href="08-api.html" data-bl="1">查接口参考<span class="arr">-&gt;</span></a>
+      <a class="cta-link" href="book.html" data-bl="1">开始阅读<span class="arr">→</span></a>
+      <a class="cta-link" href="07-benchmark.html" data-bl="1">看北京基准<span class="arr">→</span></a>
+      <a class="cta-link" href="08-api.html" data-bl="1">试一次请求<span class="arr">→</span></a>
     </div>
   </div>
 </section>
 
-<!-- ============ 第二屏：两个范式转换 ============ -->
+<!-- ============ 第二屏：从路口看两件事 ============ -->
 <section class="insight wrap" id="insight">
-  <h2>两个范式转换</h2>
-  <p class="lead">全部设计推理立在两次"不建"上——不建图、不设界，问题自己解开</p>
+  <h2>从路口看两件事</h2>
+  <p class="lead">先找出能走的方向，再比较每条走法的成本。</p>
   <div class="duo">
     <div class="paradigm">
-      <div class="n">PARADIGM 01</div>
-      <div class="t">拓扑图 → 路网数据</div>
-      <p class="s">邻接是 way 内的前后关系：节点被两条路共享即路由节点，搜索时读一段切片即得邻居。
-        加一个 profile 加的是函数，不是一张新图。</p>
+      <div class="n">01 / DATA</div>
+      <div class="t">一个点，几条路</div>
+      <p class="s">抽取时保留道路上的节点顺序和节点所属的道路。两张表合起来，能从一个路口找到相邻路口。启动时再把这些方向编成出边表。</p>
       <div class="v">
         <svg width="330" height="185" viewBox="0 0 330 185">
           <defs><marker id="arl" markerWidth="7" markerHeight="7" refX="5" refY="3" orient="auto">
@@ -216,15 +234,14 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
             <path d="M226 48 L 250 28" marker-end="url(#arl)"/>
             <path d="M250 70 L 292 88" marker-end="url(#arl)"/>
           </g>
-          <text x="165" y="128" text-anchor="middle" class="flow-label" font-size="10.5">n 的邻居 = 两路各自的前后件</text>
+          <text x="165" y="128" text-anchor="middle" class="flow-label" font-size="10.5">沿两条路分别向前、向后查找</text>
         </svg>
       </div>
     </div>
     <div class="paradigm">
-      <div class="n">PARADIGM 02</div>
-      <div class="t">距离搜索 → 时间域搜索</div>
-      <p class="s">max 是秒不是米：成本域封顶、A\* 向终点聚焦、首个终点沉降后上界封笔——
-        一千一百万节点的图，市内查询只沉降几万个标签。</p>
+      <div class="n">02 / SEARCH</div>
+      <div class="t">先走哪一步</div>
+      <p class="s">到路口用了多少秒，离终点大约还要多久？A* 用两者之和安排搜索顺序。即使先到同一个路口，掉头加价也可能让这条路线更贵。</p>
       <div class="v">
         <svg width="330" height="185" viewBox="0 0 330 185">
           <circle class="disk" cx="105" cy="92" r="62"/>
@@ -240,7 +257,7 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
             <text x="225" y="140" text-anchor="middle">A* 走廊</text>
           </g>
           <text x="165" y="26" text-anchor="middle" font-family="Kaiti SC,STKaiti,KaiTi,serif"
-            font-size="11.5" fill="var(--signal)">car 24.3 s → 394 ms</text>
+            font-size="11.5" fill="var(--signal)">相同起终点，不同展开顺序</text>
         </svg>
       </div>
     </div>
@@ -249,15 +266,15 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
 
 <!-- ============ 第三屏：章节 ============ -->
 <section class="chapters wrap" id="chapters">
-  <h2>八章，一条路线</h2>
-  <p class="lead">从坐标出发，穿过数据模型与有界搜索，抵达接口的边界</p>
+  <h2>全书目录</h2>
+  <p class="lead">从街区读到全国路网，也可以直接跳到接口复演。</p>
   <svg class="route" viewBox="0 0 780 90" aria-hidden="true">
     <path class="street" stroke-dasharray="2 6" d="M30 45 H 750"/>
     <g fill="var(--accent)"><circle cx="30" cy="45" r="4"/><circle cx="140" cy="45" r="4"/>
       <circle cx="250" cy="45" r="4"/><circle cx="360" cy="45" r="4"/>
       <circle cx="470" cy="45" r="4"/><circle cx="580" cy="45" r="4"/>
       <circle cx="690" cy="45" r="4"/><circle cx="750" cy="45" r="6" fill="var(--signal)"/></g>
-    <text x="30" y="26" text-anchor="middle" class="flow-label" font-size="9">缘起</text>
+    <text x="30" y="26" text-anchor="middle" class="flow-label" font-size="9">街区</text>
     <text x="140" y="26" text-anchor="middle" class="flow-label" font-size="9">数据</text>
     <text x="250" y="26" text-anchor="middle" class="flow-label" font-size="9">匹配</text>
     <text x="360" y="26" text-anchor="middle" class="flow-label" font-size="9">搜索</text>
@@ -267,22 +284,22 @@ footer .sp { margin-left: auto; font-family: var(--kai); color: var(--faint); }
     <text x="750" y="26" text-anchor="middle" class="flow-label" font-size="9" fill="var(--signal)">接口</text>
   </svg>
   <div class="chap-list">
-    <a href="01-intro.html" data-bl="1"><div class="chap"><span class="no">第 1 章</span><span class="t">一个路由服务的形状</span><span class="d">任务与规模 · 三条设计立场</span></div></a>
-    <a href="02-data-model.html" data-bl="1"><div class="chap"><span class="no">第 2 章</span><span class="t">图不存在</span><span class="d">共享节点 · CSR · 楼层</span></div></a>
-    <a href="03-matching.html" data-bl="1"><div class="chap"><span class="no">第 3 章</span><span class="t">从坐标到图</span><span class="d">网格索引 · 左右门牌 · 剪枝</span></div></a>
-    <a href="04-search.html" data-bl="1"><div class="chap"><span class="no">第 4 章</span><span class="t">有界的搜索</span><span class="d">Dijkstra 与 A* · 伪代码 · 搜索动画</span></div></a>
-    <a href="05-architecture.html" data-bl="1"><div class="chap"><span class="no">第 5 章</span><span class="t">包结构与依赖方向</span><span class="d">包根与子包 · 事实与派生 · 并发</span></div></a>
-    <a href="06-extract.html" data-bl="1"><div class="chap"><span class="no">第 6 章</span><span class="t">抽取：从 PBF 到数组</span><span class="d">分片 · 轻量子进程 · 解压上限</span></div></a>
-    <a href="07-benchmark.html" data-bl="1"><div class="chap"><span class="no">第 7 章</span><span class="t">基准：数字对账</span><span class="d">前后矩阵 · 四个发现</span></div></a>
-    <a href="08-api.html" data-bl="1"><div class="chap"><span class="no">第 8 章</span><span class="t">接口参考</span><span class="d">四端点 · uturn · 错误约定</span></div></a>
+    <a href="01-intro.html" data-bl="1"><div class="chap"><span class="no">第 1 章</span><span class="t">两条单行街</span><span class="d">西行的四段路线</span></div></a>
+    <a href="02-data-model.html" data-bl="1"><div class="chap"><span class="no">第 2 章</span><span class="t">折线与路口</span><span class="d">引用计数、双向索引与楼层</span></div></a>
+    <a href="03-matching.html" data-bl="1"><div class="chap"><span class="no">第 3 章</span><span class="t">街边的坐标</span><span class="d">网格、投影与接入成本</span></div></a>
+    <a href="04-search.html" data-bl="1"><div class="chap"><span class="no">第 4 章</span><span class="t">路口上的选择</span><span class="d">A* 单步演示与早停</span></div></a>
+    <a href="05-architecture.html" data-bl="1"><div class="chap"><span class="no">第 5 章</span><span class="t">一次请求用到的内存</span><span class="d">启动、缓存与回溯</span></div></a>
+    <a href="06-extract.html" data-bl="1"><div class="chap"><span class="no">第 6 章</span><span class="t">从 PBF 到数组</span><span class="d">分片、重排与连通分量</span></div></a>
+    <a href="07-benchmark.html" data-bl="1"><div class="chap"><span class="no">第 7 章</span><span class="t">二十次北京查询</span><span class="d">分位数与测量范围</span></div></a>
+    <a href="08-api.html" data-bl="1"><div class="chap"><span class="no">第 8 章</span><span class="t">请求、响应与排错</span><span class="d">五个端点与复现步骤</span></div></a>
   </div>
 </section>
 
 <footer>
   <div class="wrap">
     <span>py-osr · Python 3.14 + numpy + FastAPI</span>
-    <span><a href="book.html" data-bl="1">书</a> · <a href="04-search.html" data-bl="1">算法</a> · <a href="07-benchmark.html" data-bl="1">基准</a> · <a href="08-api.html" data-bl="1">接口</a> · <a href="../README.md">源码</a></span>
-    <span class="sp">图从未被写下</span>
+    <span><a href="book.html" data-bl="1">书</a> · <a href="04-search.html" data-bl="1">算法</a> · <a href="07-benchmark.html" data-bl="1">基准</a> · <a href="08-api.html" data-bl="1">接口</a> · <a href="https://github.com/dontreadthisline/py-osr">源码</a></span>
+    <span class="sp"><a href="https://dontreadthisline.github.io/map/">地图项目</a></span>
   </div>
 </footer>
 
