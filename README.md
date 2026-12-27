@@ -1,59 +1,68 @@
-# py-osr · 从 OSM 到一条路线
+# py-osr
 
-输入两组经纬度，py-osr 返回分段的 GeoJSON。在仓库的测试街区里，从东向西走，行人走南街，汽车得绕到北街。直走 **1,834 米**，绕行 **3,835 米**。差别出在两条街的单行方向。两次请求读的是同一份路网。
+一个基于 OpenStreetMap 的 Python 路由器。将 PBF 抽取为 NumPy 数组，按步行、轮椅、骑行或汽车模型查路，返回分段的 GeoJSON。移植自 [motis-project/osr](https://github.com/motis-project/osr)，覆盖的规则见[迁移记录](docs/migration.md)。
 
-[设计之书](https://dontreadthisline.github.io/py-osr/) · [推算这条路线](https://dontreadthisline.github.io/py-osr/01-intro.html) · [搜索演示](https://dontreadthisline.github.io/py-osr/04-search.html) · [接口与排错](https://dontreadthisline.github.io/py-osr/08-api.html)
+**[《消失的 444 米》](https://dontreadthisline.github.io/py-osr/)** 是一套与代码配合使用的路由讲义。在弯道两端各接一条禁车步道，汽车沿同一条街西行，里程却从 901 米增加到 1,345 米。实验只用四条原有道路和两条新增步道。
 
-## 在测试街区跑一遍
+[重做实验](https://dontreadthisline.github.io/py-osr/01-intro.html) · [节点与计长](https://dontreadthisline.github.io/py-osr/02-data-model.html) · [A* 单步演示](https://dontreadthisline.github.io/py-osr/04-search.html) · [HTTP 示例](https://dontreadthisline.github.io/py-osr/08-api.html)
 
-需要 Python 3.14 和 uv。以下命令在仓库根目录执行。第一步调用测试夹具生成很小的合成 OSM PBF。**抽取会递归删除再重建输出目录**，这里用新建的临时目录，替换输入数据时也请保留这个做法。
+## 在合成街区跑一遍
+
+准备 Python 3.14 和 uv，在仓库根目录执行下列命令。每次运行 [block.py](docs-book/resources/block.py) 都会新建临时目录，写出 PBF 和路网，并通过 Python 接口打印四种方式的往返路线。首行 `data:` 后面是图目录。
 
 ```bash
 uv sync --locked
-demo=$(mktemp -d)
-uv run python - "$demo/grid.osm.pbf" <<'PY'
-import runpy, sys
-from pathlib import Path
-runpy.run_path("tests/conftest.py")["_write_grid_pbf"](Path(sys.argv[1]))
-PY
-uv run py-osr extract -i "$demo/grid.osm.pbf" -o "$demo/graph" --shards 1
-uv run py-osr api -d "$demo/graph" --host localhost --port 8080 --workers 1
+log=$(mktemp)
+uv run python docs-book/resources/block.py | tee "$log"
+uv run python docs-book/resources/block.py --paths
+graph=$(sed -n 's/^data: //p' "$log")
+uv run py-osr api -d "$graph" --host 127.0.0.1 --port 8080 --workers 1
 ```
 
-在另一终端请求服务。坐标取自 [汽车单行道测试](tests/test_api.py)，只在这份合成数据上有下面的预期值。
+这里加载的是第一次生成的原图。在另一个终端请求汽车东行。
 
 ```bash
-curl -sS http://localhost:8080/api/health
-curl -sS http://localhost:8080/api/route -H 'Content-Type: application/json' -d '{
-  "start": {"lat": 39.9005, "lng": 116.4199},
-  "destination": {"lat": 39.9005, "lng": 116.4001},
-  "profile": "car",
-  "max": 3600
-}'
+curl -fsS http://127.0.0.1:8080/api/health
+curl -fsS http://127.0.0.1:8080/api/route \
+  -H 'Content-Type: application/json' \
+  -d '{"start":{"lat":0.00005,"lng":-0.001},
+       "destination":{"lat":0.00005,"lng":0.007},
+       "profile":"car"}'
 ```
 
-健康检查应报 7 条 way、7 个路由节点。汽车路线的 `metadata` 为 `{"duration":691,"distance":3835.0}`。四段的 `osm_way_id` 依次为 0、101、101、0。0 标记接入段，北街 101 在中间路口拆成两段。改为 `foot`，两段主路变成 100，总时长 1,528 秒。用自己的 PBF 时先确认覆盖起终点及可能的绕行范围。
+原图的 `metadata` 给出 901 米、96 秒。三段的 `osm_way_id` 分别为 0、14、0，两端是虚拟接入段。加入步道的图中东行改走 13 号路，耗时 136 秒。若交换起终点，原图西行 96 秒，加步道后西行 150 秒，仍走 14 号路。
 
-## 从数据读到代码
+## 换成自己的数据
 
-1. [抽取](src/py_osr/extract/) 读节点标签和 way，保留折线、通行属性和两套相互索引的路由节点序列。[RoutingGraph](src/py_osr/graph.py) 保存 47 个 NumPy 数组与清单。
-2. 启动时建[折线点网格](src/py_osr/spatial.py)和[出边表](src/py_osr/search.py)。[匹配](src/py_osr/matching.py)将坐标投到路段上，从投影点沿两个方向寻找可接入的节点。
-3. [Router](src/py_osr/route.py) 按候选顺序尝试有成本上限的 A\*，沿前驱重建折线。[出行方式](src/py_osr/profiles.py)决定状态和计价。步行与轮椅跟踪楼层，默认汽车跟踪来路和方向。骑行和 `car` 配 `uturn:false` 用节点数组，首次查询还要算边成本。
-4. [FastAPI](src/py_osr/api/app.py) 提供 `GET /api/health` 和四个 POST。`/api/route` 接受上面的请求。`/api/levels`、`/api/graph`、`/api/platforms` 共用 `{"waypoints":[116.39,39.89,116.46,39.92]}`，分别返回楼层、路网和站台。查询框和 GeoJSON 均经度在前。
-
-## 使用边界
-
-- `routing` 只接受兼容值 `dijkstra`。常规路线的搜索成本必须 **小于** `max`，其中可含惩罚。相距不足 8 米会先直连，固定 60 秒，跳过限额与路网检查。
-- 支持 `foot`、`wheelchair`、`bike`、`car`。未抽取关系型转向限制。快路径对中间边缺少方式通行标志检查，反向查询输出也可能断接。请先读[已知限制](docs/migration.md)，勿据此认定路线合法、无障碍或全局最优。
-- [北京基准](docs/benchmark.md)包括失败查询和首次建缓存开销。换用自己的路网后，命中数和延迟需要一起测。
-
-## 验证与构书
+**抽取器会递归删除已有的目标目录。** 用新建的临时父目录保存输出，原始 PBF 留在其他位置。示例假定本地文件名为 `region.osm.pbf`。
 
 ```bash
-uv run pytest -q
-uv run mypy --strict src tests
+work=$(mktemp -d)
+uv run py-osr extract -i region.osm.pbf -o "$work/graph" --shards 1
+uv run py-osr api -d "$work/graph" --host 127.0.0.1 --port 8080 --workers 1
+```
+
+查询坐标应在新图内。`GET /api/health` 检查规模，`POST /api/graph` 查看折线及路由边，`POST /api/levels` 和 `POST /api/platforms` 查楼层和站台。后三个端点都收 `{"waypoints":[minLng,minLat,maxLng,maxLat]}` 形式的范围。增设工作进程会分别创建点索引和搜索缓冲，先量单进程内存。
+
+## 顺着一次请求读源码
+
+| 位置 | 观察点 |
+|---|---|
+| [抽取](src/py_osr/extract/postprocess.py) | 折线与相邻路由节点分开存放。边长按节点间大圆距离取整，弯路可能明显低估。 |
+| [位置匹配](src/py_osr/matching.py) | 从折线点召回相邻段，再沿道路寻找可用路口。稀疏长线段有漏选风险。 |
+| [出行模型](src/py_osr/profiles.py) | 楼层、方向、掉头等规则影响状态键与转移成本。 |
+| [搜索](src/py_osr/search.py) | 接口允许的 `routing` 字符串为 `dijkstra`，内部两种搜索实现都以估计剩余成本给堆排序。 |
+| [路线编排](src/py_osr/route.py) | 按匹配顺序检查候选，沿前驱还原折线，首尾拼上虚拟段。 |
+
+本版本未抽取完整的 OSM 转向限制关系和条件通行规则。取整、候选选择与提前终止都会影响结果，适合研究路由实现和复现实验。
+
+## 测试与构书
+
+```bash
+uv run pytest
+uv run mypy src
 ./scripts/build-docs.sh
-python -m http.server 4878 --bind localhost --directory docs-book/book
+python3 -m http.server 4878 --bind 127.0.0.1 --directory docs-book/book
 ```
 
-测试会重建 `tests/data/grid.osm.pbf`。构书需要 Quarto、Bash 和 Python 3。[书稿](docs-book/index.qmd)渲染后从 [本地首页](http://localhost:4878/) 进入。main 分支的 [Pages 工作流](.github/workflows/pages.yml) 发布同一目录。
+测试会重建 `tests/data/grid.osm.pbf`。构书依赖 Quarto、Bash 与 Python 3，产物包含本地数学字体和交互脚本。[在本机阅读](http://127.0.0.1:4878/)。[GitHub Pages 工作流](.github/workflows/pages.yml) 在 main 更新时构建发布。

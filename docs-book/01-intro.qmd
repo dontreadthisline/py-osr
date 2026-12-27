@@ -1,47 +1,75 @@
-# 两条单行街 {#sec-intro}
+# 两次驱车穿过街区 {#sec-intro}
 
-[测试夹具](https://github.com/dontreadthisline/py-osr/blob/main/tests/conftest.py)把六个路口排成两行。南街 100 按 A、B、C 记录，`oneway=yes`。北街 101 按 D、E、F 记录，`oneway=-1`，汽车要逆着记录顺序开。三条纵街双向通行。
+## 先把四条路画在纸上
+
+取横轴为经度，向东增加，纵轴为纬度，向北增加。下图每个单位代表 $0.001°$。沿赤道走一度，按本项目采用的地球半径 $6\,371\,000$ 米计算，长度为 $6\,371\,000\pi/180$ 米。一小格约 111.195 米。
 
 ```{=html}
-<svg viewBox="0 0 360 222" style="display:block;width:100%;max-width:500px;margin:1em auto" role="img" aria-label="北街从 F 经 E 向 D 单行，南街从 A 经 B 向 C 单行。汽车从 C 旁北上绕行，行人从 C 沿南街向西。">
-  <g fill="none" stroke="#b6c3bd" stroke-width="6"><path d="M50 48H310V174H50ZM180 48V174"/></g>
-  <path d="M310 151V48H50V151" stroke="#0e6b5c" stroke-width="4" fill="none"/>
-  <path d="M310 151V174H50V151" stroke="#c2410c" stroke-width="3" stroke-dasharray="6 4" fill="none"/>
-  <path d="M106 48l12 -7v14zM236 48l12 -7v14z" fill="#0e6b5c"/>
-  <g fill="#1c2b2d"><circle cx="50" cy="48" r="5"/><circle cx="180" cy="48" r="5"/><circle cx="310" cy="48" r="5"/><circle cx="50" cy="174" r="5"/><circle cx="180" cy="174" r="5"/><circle cx="310" cy="174" r="5"/></g>
-  <g text-anchor="middle" font-size="14" fill="#1c2b2d">
-    <text x="50" y="28">D</text><text x="180" y="28">E</text><text x="310" y="28">F</text>
-    <text x="50" y="202">A</text><text x="180" y="202">B</text><text x="310" y="202">C</text>
-    <text x="25" y="93">102</text><text x="201" y="93">103</text><text x="335" y="93">104</text>
-    <text x="111" y="77" fill="#0e6b5c">101 汽车</text><text x="248" y="202" fill="#c2410c">100 步行</text>
-    <text x="80" y="150">终点</text><text x="280" y="150">起点</text>
-  </g>
-</svg>
+<svg viewBox="0 0 600 258" role="img" aria-label="西端 W 经 P 到 A，南街 A 向东到 B，北街 A 绕 C、D 到 B。B 经 Q 到 E。虚线为后来添加的步道。" style="width:100%;display:block">
+<defs><pattern id="grid" width="50" height="50" patternUnits="userSpaceOnUse"><path d="M50 0H0V50" fill="none" stroke="#0e6b5c" opacity=".22"/></pattern></defs>
+<rect width="600" height="250" fill="url(#grid)"/>
+<g fill="none" stroke-linejoin="round"><path d="M50 200H550" stroke="#637571" stroke-width="5"/><path d="M150 200V100H450V200" stroke="#0e6b5c" stroke-width="5"/><path d="M150 100V50M450 100V50" stroke="#ba431f" stroke-width="3" stroke-dasharray="6 5"/><path d="M288 191L303 200L288 209" stroke="#637571" stroke-width="4"/></g>
+<g fill="#233e39"><circle cx="150" cy="200" r="7"/><circle cx="450" cy="200" r="7"/><circle cx="150" cy="100" r="5"/><circle cx="450" cy="100" r="5"/><circle cx="100" cy="200" r="5"/><circle cx="500" cy="200" r="5"/></g>
+<g text-anchor="middle" font-size="18" fill="#193a39"><text y="235" x="50">W</text><text y="235" x="100">P</text><text y="235" x="150">A</text><text y="235" x="450">B</text><text y="235" x="500">Q</text><text y="235" x="550">E</text><text y="90" x="130">C</text><text y="90" x="470">D</text><text y="37" x="150">X</text><text y="37" x="450">Y</text><text y="88" x="300">14 · 北街</text><text y="186" x="300">13 · 南街</text><text y="175" x="78">11</text><text y="175" x="522">12</text><text y="144" x="300" fill="#0e6b5c">6 × 2</text></g></svg>
 ```
 
-绿实线是汽车路线，橙虚线是步行路线。图里省略了 C 向东接出的步道和室内通道。实际坐标离两条纵街各约 8 米，图中把它们画在投影位置。
+原点设在 A。底边依次标上 $-2,-1,0,6,7,8$，对应 W、P、A、B、Q、E。C 和 D 比 A 和 B 高两格。橙色虚线暂时不画。
 
-## 先按路口算一遍
+| OSM way | 节点引用的次序 | 通行 | `maxspeed` |
+|--:|:--|:--|--:|
+| 11 | W P A | 双向 | 36 |
+| 12 | B Q E | 双向 | 36 |
+| 13 | A B | 汽车、自行车只许向东 | 18 |
+| 14 | A C D B | 双向 | 30 |
 
-汽车从 104 接入，往南到 C 很近，往北到 F 要走一公里多。到了 C 却不能沿 100 向西。若再沿 104 向北开，先前南下的距离就白走了。直接到 F，然后经 E 到 D，再沿 102 去终点，四段就齐了。
+东行时从 P 正北 0.05 格出发，驶往 Q 正北 0.05 格。西行交换两点。这样安排能把一件事分得很清楚。两次出行的端点都在路边，只有中间穿街的部分受单行限制。
 
-| 路段 | 米 | 秒 |
-|:---|---:|---:|
-| 起点接到 F | 1,065 | 192 |
-| F 到 E | 852 | 153 |
-| E 到 D | 853 | 154 |
-| D 接到终点 | 1,065 | 192 |
-| 合计 | 3,835 | 691 |
+## 用尺量路
 
-这几条住宅街用 20 km/h 计价。F 到 E 花 $852\times3.6/20=153.36$ 秒，取整为 153。隔壁 853 米的路段取整后多 1 秒。代码先对每段取整，再相加。
+南街长六格，约 667.17 米。北街先北行两格，再向东六格，最后南行两格。纬度 $0.002°$ 上的那段东西向道路比赤道上短不到一毫米，此处按十格计算，约 1,111.95 米。
 
-换成行人，`FootProfile.way_cost` 不按汽车的单行方向过滤。两段接入各 64 米，两段南街各 853 米。按每秒 1.2 米算，$2\times53+2\times711=1528$ 秒。选 `wheelchair` 后路径相同，默认每秒 0.8 米，合计 2,292 秒。骑车则沿北街，合计 914 秒。
+若每走一段就舍入到米，北街记成 $222+667+222=1\,111$ 米。若到 B 再舍入，记成 1,112 米。这里的一米之差可以归给舍入。四百多米的差别不能。
 
-## 请求经过的四个地方
+两端各有一小段横向偏移，匹配程序按约 5.53 米计，再加一格沿街的距离，各计 117 米。西行全程按分段舍入应有 $117+1\,111+117=1\,345$ 米。记下它，稍后拿来对照。
 
-1. `api/app.py` 将请求转成出行规则和两个 `RouteLocation`。不足 8 米的请求在 `Router.route` 开头直接返回，本例继续。
-2. `matching.py` 为起终点各找一列候选道路。每条路最多给出两个接入节点。到 C 和到 F 的成本同时进入搜索。
-3. `search.py` 弹出标签，按允许的方向更新邻居。`route.py` 再加上从候选节点离开路网的成本。只看最先到达哪个路口还选不出完整路线。
-4. `api/geojson.py` 把回溯得到的段交给客户端。接入段的 `way` 为空，输出编号为 0，因此按编号过滤掉 0 会丢掉 2,130 米。
+## 打开返回值
 
-下一步在[数组中找出 F 和 E](02-data-model.qmd)。这里用字母指路口，代码有三种不同的编号，混用它们会让路线跳到另一条街。
+下面是向西行驶时脚本打印的三元组，按行车次序列出。第一列是 `osm_way_id`，第二列是米，第三列是成本。这条路线没有额外惩罚，成本的数值与秒数相同。
+
+```text
+原图        (0,117,8)  (14,667,80)                            (0,117,8)
+加步道后    (0,117,8)  (14,222,27)  (14,667,80)  (14,222,27)  (0,117,8)
+```
+
+前后两段一字未变。中间由一个 14 变成了三个 14。把三段首尾相接，去掉重复的接缝，读到的依然是 B、D、C、A。
+
+这里已经能提出一个可检验的猜想。原图中北街的两个拐角只参与绘图，算距离时程序拿了 B 和 A 两点。若这个猜想成立，在路中间随手补一个普通折线点，账面距离就不该增加。只有把它变成搜索会停下来的地方，才有用。
+
+## 东行时，两条路都可以走
+
+路由器先将道路限速归入固定档位。18 进 20 档，30 保持 30，36 进 50 档。普通汽车边的成本按米数 $d$ 与档位 $v$ 计算，单位是秒。
+
+$$
+c(d,v)=\operatorname{round}(3.6d/v).
+$$
+
+| 计价对象 | 算式 | 秒 |
+|:--|:--|--:|
+| 单侧接入 | $117 \times 3.6 / 50$ | 8 |
+| 南街 | $667 \times 3.6 / 20$ | 120 |
+| 北街，原图 | $667 \times 3.6 / 30$ | 80 |
+| 北街，加步道后 | $27+80+27$ | 134 |
+
+原图往北走省 40 秒，加步道后往南走省 14 秒。于是东行换了路，两次账面里程却相同。两侧再加 16 秒，就得到 96、136 两个数。
+
+## 在本地造一份地图
+
+从仓库根目录执行。需要 Python 3.14 及 uv。程序每次新建一个临时目录，第一行给出路网位置，保留目录供后面的接口实验使用。
+
+```bash
+uv sync --locked
+uv run python docs-book/resources/block.py
+uv run python docs-book/resources/block.py --paths
+```
+
+原图有 4 条 way、2 个路由节点。`--paths` 增加 C—X 和 D—Y，各一格，标为 `highway=footway` 和 `motor_vehicle=no`。结果变成 6 条 way、4 个路由节点。下一讲从这两个新增的节点查起。

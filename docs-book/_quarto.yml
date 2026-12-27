@@ -6,20 +6,20 @@ project:
 lang: zh
 
 book:
-  title: "从街角到路口"
-  subtitle: "py-osr 的路网、匹配与搜索"
-  description: "在两条单行街上追踪一次请求，读懂 Python 如何从 OpenStreetMap 生成分段路线。"
+  title: "消失的 444 米"
+  subtitle: "py-osr 路由实验讲义"
+  description: "在弯道两角各接一条步道，汽车沿原路多出 444 米。从四条 OSM 道路追查匹配、路网编译与 A* 搜索。"
   page-navigation: true
   chapters:
     - index.qmd
     - 01-intro.qmd
+    - 06-extract.qmd
     - 02-data-model.qmd
     - 03-matching.qmd
     - 04-search.qmd
     - 05-architecture.qmd
-    - 06-extract.qmd
-    - 07-benchmark.qmd
     - 08-api.qmd
+    - 07-benchmark.qmd
 
 format:
   indigo-atlas-html:
