@@ -3,74 +3,73 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>消失的 444 米 · py-osr 路由实验讲义</title>
-<meta name="description" content="在北街的两个拐角各接上一条步道，汽车西行里程竟然多了 444 米。用四条 OSM 道路复算一次路线。">
-<link rel="stylesheet" href="resources/atlas.css">
-<script defer src="resources/atlas.js"></script>
+<title>街道路由的计算方法 · py-osr</title>
+<meta name="description" content="以双向配送为例，分析 Python 路由器的 PBF 抽取、压缩行索引、端点吸附、状态空间、代价函数与路径重建。">
 <style>
-:root {--ink:#153b36;--accent:#096c5b;--muted:#506862;--paper:#faf9f4;--rust:#b34420;--line:#c1cec2;--serif:"Noto Serif CJK SC","Songti SC",STSong,serif}
+:root{--ink:#2f2a1d;--muted:#6b6047;--red:#a63a2a;--line:#d9cfb2;--green:#2f654f}
 *{box-sizing:border-box}
-body{margin:0;background:var(--paper);font:16px/1.8 system-ui,sans-serif;color:var(--ink)}
-nav,main,footer{width:min(1080px,90%);margin:auto}
-nav,footer{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:1.3rem 0;border-bottom:1px solid var(--line);font-size:14px}
-a{color:var(--accent);text-underline-offset:.3em;text-decoration-thickness:1px}
-nav a,footer a{text-decoration:none}
-a:hover,a:focus-visible{color:var(--rust);text-decoration:underline}
-nav a:first-child{margin-right:auto;font:600 17px ui-monospace,monospace}
-.cover{display:grid;grid-template-columns:1fr 1.4fr;align-items:center;gap:4%;padding:clamp(3rem,8vw,6.8rem) 0}
-h1,h2,h3{font-family:var(--serif);font-weight:600;margin:0;line-height:1.4}
-h1{font-size:clamp(3rem,6.7vw,5.1rem);line-height:1.22;letter-spacing:.04em;margin:.35em 0}
-h1 em{font:500 1.28em Georgia,serif;color:var(--rust);letter-spacing:-.02em}
-h2{font-size:clamp(1.65rem,4vw,2.3rem)}
-.k{color:var(--accent);font:500 .85rem/1.6 ui-monospace,monospace;letter-spacing:.1em}
-.lede{font:1.1rem/1.95 var(--serif);max-width:26em}
-.links{display:flex;gap:1.5em;align-items:center;margin-top:2rem}
-.links a:first-child{background:var(--accent);color:white;text-decoration:none;padding:.6rem 1.1rem;border-radius:3px}
-.links a:first-child:hover{background:var(--ink)}
-figure{margin:0}
-figcaption{font-size:.9rem;color:var(--muted)}
-.osr-lab{margin:0 0 .85rem}
-#contents{padding:3em 0;border-top:1px solid var(--line)}
-#contents h2{margin:.3em 0 1em}
-ol{padding:0;list-style:none}
-ol a{display:grid;grid-template-columns:4rem 1.05fr 1.5fr auto;align-items:baseline;gap:1rem;padding:1.05rem .2em;text-decoration:none;border-top:1px solid var(--line)}
-ol a::after{content:"↗"}
-ol small{font:1em ui-monospace,monospace;color:var(--rust)}
-ol strong{font:600 1.12rem var(--serif);color:var(--ink)}
-ol span{color:var(--muted);font-size:.96rem}
-footer{border-top:1px solid var(--line);border-bottom:none;flex-wrap:wrap}
-@media(max-width:860px){.cover{grid-template-columns:1fr;gap:2rem}h1 br{display:none}h1{font-size:clamp(2rem,8vw,3.8rem)}.lede{max-width:36em}ol a{grid-template-columns:2em 1fr auto;gap:.4em}ol span{grid-column:2;grid-row:2}ol a::after{grid-row:1;grid-column:3}nav{gap:1rem}}
-</style>
-</head>
-<body class="cover-page">
-<nav><a href="../map/">← 地图</a><a href="#contents">目录</a><a href="https://github.com/dontreadthisline/py-osr">GitHub</a></nav>
+body{margin:0;background:#faf6e9;color:var(--ink);font:17px/1.85 "Noto Serif SC","Noto Serif CJK SC","Source Han Serif SC","Songti SC",STSong,serif}
+a{color:var(--green);text-decoration:none}
+a:hover,a:focus-visible{color:var(--red);text-decoration:underline}
+header{border-bottom:1px solid var(--line)}
+nav,main,footer{width:min(90%,900px);margin:auto}
+nav,footer{display:flex;align-items:center;gap:1.35em;padding:1rem 0;font-size:.89em}
+nav strong{margin-right:auto;letter-spacing:.06em}
+nav b{color:var(--red);border:1px solid;padding:.22em .35em;margin-right:.7em}
+.hero{text-align:center;padding:3.6rem 0 2rem}
+small,.code{font:13px/1.6 ui-monospace,monospace;letter-spacing:.13em;color:var(--red)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(1.87rem,5.2vw,3.7rem);line-height:1.5;letter-spacing:.055em;margin:.22em 0 .1em}
+.sub{font-size:clamp(.96rem,2.1vw,1.25rem);color:var(--muted)}
+svg{width:min(100%,565px);display:block;margin:1.35em auto}
+.lead{max-width:34em;margin:0 auto 1.05em;text-align:justify}
+.open{display:inline-block;border-bottom:1px solid;padding:.22em .8em}
+h2{font-size:1.42em;letter-spacing:.12em;padding:.7em 0}
+.row{display:grid;grid-template-columns:3em 17em 1fr;align-items:baseline;border-top:1px solid var(--line);padding:.93em .3em;color:var(--ink)}
+.row span{font-size:.89em;color:var(--muted)}
+aside{padding:1.5em 0 2em;border-top:1px solid var(--line);font-size:.94em}
+aside a{border-bottom:1px solid;margin-right:1em}
+footer{border-top:1px solid var(--line);justify-content:space-between;flex-wrap:wrap;color:var(--muted);margin-bottom:1em}
+@media(max-width:760px){body{font-size:16px}.hero{padding:2rem 0 1rem}.row{grid-template-columns:2.3em 1fr;gap:.2em}.row span{grid-column:2}nav,footer{gap:.8em;font-size:.83em}small{font-size:11px}.sub{font-size:.91em}}
+</style></head>
+<body>
+<header><nav><strong><b>讲义</b>py-osr</strong><a href="https://dontreadthisline.github.io/map/">地图</a><a href="#contents">目录</a><a href="book.html">序章</a></nav></header>
 <main>
-<section class="cover">
-<div>
-<div class="k">PY-OSR　/　路由实验讲义</div>
-<h1>消失的<br> <em>444</em> 米</h1>
-<p class="lede">一辆车沿北街向西开。给两个拐角各接一条禁止机动车通行的步道，导航报出的里程就从 901 米变成了 1,345 米。车走的还是那条北街。</p>
-<div class="links"><a href="book.html">读序言 →</a><a href="resources/block.py" download>下载实验脚本</a></div>
-</div>
-<figure>
-<div class="osr-lab" data-atlas="route"></div>
-<figcaption>图 1　勾选步道，观察西行里程。橙线是行车路线，横虚线标出北街计长时取的两点。限速单位为 km/h。</figcaption>
-</figure>
+<section class="hero">
+<small>STREET ROUTING　·　PYTHON　·　八讲</small>
+<h1>街道路由的计算方法</h1>
+<p class="sub">从 OpenStreetMap 道路数据到分段路径查询</p>
+<svg viewBox="0 0 540 208" role="img" aria-label="街区西行路线沿 B、D、C、A 行驶。两条步道接入后北街按三段计长">
+<defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" stroke="#d9cfb2" fill="none"/></pattern></defs>
+<rect x="6" y="6" width="528" height="192" fill="url(#grid)"/>
+<g fill="none" stroke-linejoin="round">
+<path d="M18 156H522M114 156V52H426V156" stroke="#b7ab8a" stroke-width="7"/>
+<path d="M114 52V7M426 52V7" stroke="#2f654f" stroke-dasharray="5 4" stroke-width="3"/>
+<path d="M478 156H426V52H114V156H62" stroke="#a63a2a" stroke-width="4"/>
+<path d="M271 44L259 52L271 60" stroke="#a63a2a" stroke-width="3"/>
+<path d="M114 156H426M263 148L275 156L263 164" stroke="#35567f" stroke-width="3"/>
+</g>
+<g fill="#2f2a1d" stroke="#faf6e9" stroke-width="2"><circle cx="114" cy="52" r="6"/><circle cx="426" cy="52" r="6"/><circle cx="114" cy="156" r="6"/><circle cx="426" cy="156" r="6"/><circle cx="62" cy="156" r="5"/><circle cx="478" cy="156" r="5"/></g>
+<g text-anchor="middle" font-family="ui-monospace,monospace" font-size="18" fill="#2f2a1d">
+<text x="93" y="48">C</text><text x="447" y="48">D</text><text x="114" y="183">A</text><text x="426" y="183">B</text><text x="62" y="141">P</text><text x="478" y="141">Q</text>
+<text x="270" y="33" fill="#a63a2a">14 · 667 m</text><text x="65" y="106" fill="#a63a2a">222 m</text><text x="475" y="106" fill="#a63a2a">222 m</text><text x="270" y="184" fill="#35567f">13 · 667 m</text>
+</g></svg>
+<p class="lead">配送车沿北街原路返回。地图新增两条禁车步道后，返程里程从 901 米变为 1,345 米。沿着同一组坐标，逐项核对抽取器写下的距离、搜索器比较的成本和客户端画出的路线。</p>
+<a class="open" href="book.html">从配送问题读起　→</a>
 </section>
-<section id="contents">
-<div class="k">八讲　/　从 PBF 到 GeoJSON</div>
-<h2>沿着北街查一笔账</h2>
-<ol>
-<li><a href="01-intro.html"><small>01</small><strong>两次驱车穿过街区</strong><span>在赤道上画四条路，核算两个方向的车程。</span></a></li>
-<li><a href="06-extract.html"><small>02</small><strong>拐角升格为路口</strong><span>从节点引用的次数，看出北街会被切成几段。</span></a></li>
-<li><a href="02-data-model.html"><small>03</small><strong>一条路的两把尺</strong><span>从同一组坐标读出 667、1,111 和 1,112 米。</span></a></li>
-<li><a href="03-matching.html"><small>04</small><strong>路边的 117 米</strong><span>站在南街正中间，第一次匹配却漏了南街。</span></a></li>
-<li><a href="04-search.html"><small>05</small><strong>同一个路口的两份到达记录</strong><span>给掉头加上两分钟，再判断哪条记录可以丢弃。</span></a></li>
-<li><a href="05-architecture.html"><small>06</small><strong>一个进程里的两种搜索器</strong><span>跟着前驱边查回北街，算出搜索缓冲占多少内存。</span></a></li>
-<li><a href="08-api.html"><small>07</small><strong>把三段 GeoJSON 对回地图</strong><span>请求一条路线，区分投影点、路由边和行驶折线。</span></a></li>
-<li><a href="07-benchmark.html"><small>08</small><strong>先验路线，再量时间</strong><span>把北街限速从 30 改到 31，再读北京的二十组查询。</span></a></li>
-</ol>
+<section id="contents"><h2 id="syllabus">全书目录</h2>
+<a class="row" href="01-intro.html"><small>01</small><strong>双向配送的路网模型</strong><span>固定坐标与行驶方向，比较三份街区数据。</span></a>
+<a class="row" href="06-extract.html"><small>02</small><strong>从 OSM PBF 提取路由节点</strong><span>从引用次数判断哪些点参与搜索。</span></a>
+<a class="row" href="02-data-model.html"><small>03</small><strong>压缩行索引与距离计算</strong><span>对照三种下标，复算北街的分段里程。</span></a>
+<a class="row" href="03-matching.html"><small>04</small><strong>坐标吸附与端点接入</strong><span>检查南街中点漏匹配和两端的 117 米。</span></a>
+<a class="row" href="04-search.html"><small>05</small><strong>状态空间、代价函数与 A* 查询</strong><span>逐次出堆，区分同一路口的两种来路。</span></a>
+<a class="row" href="05-architecture.html"><small>06</small><strong>搜索存储与路径重建</strong><span>从前驱记录恢复反向点列，估算缓冲空间。</span></a>
+<a class="row" href="08-api.html"><small>07</small><strong>路由接口与 GeoJSON 验证</strong><span>核对三段坐标、严格上限和短距离直连。</span></a>
+<a class="row" href="07-benchmark.html"><small>08</small><strong>对照实验与误差诊断</strong><span>复现汽车禁行反例，区分路线时间与查询延迟。</span></a>
 </section>
+<aside><h2>实验材料</h2>
+<p>两份脚本共用仓库中的 Python 环境。生成脚本写出街区和路网，核验脚本检查数组、搜索标签、返回分段和 HTTP 状态码。</p>
+<a href="resources/block.py" download>block.py</a><a href="resources/verify.py" download>verify.py</a><a href="https://github.com/dontreadthisline/py-osr">源代码与运行说明</a></aside>
 </main>
-<footer><span>py-osr · Python 3.14</span><a href="https://github.com/dontreadthisline/py-osr/tree/main/docs-book">讲义源码</a><a href="https://github.com/dontreadthisline/py-osr/tree/main/src/py_osr">路由源码</a></footer>
+<footer><span>py-osr · Python 3.14</span><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer>
 </body></html>

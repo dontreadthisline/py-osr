@@ -1,91 +1,67 @@
-# 把三段 GeoJSON 对回地图 {#sec-api}
+# 路由接口与 GeoJSON 验证 {#sec-api}
 
-## 再做一次 96 秒的出行
+调度台收到一条 901 米、136 秒的结果，如何确认它来自新增两条步道后的图？先查服务加载的路网规模，再核对分段编号和方向。仅比较总里程会把原图的北街和更新后的南街混在一起。
 
-在仓库根目录运行 [`block.py`](resources/block.py)。脚本在新建的临时目录下生成 PBF，写出图并重新加载。为方便启动服务，下面把脚本打印的第一行保存成变量。
+## 运行单进程服务
+
+在仓库根目录启动下列实验。`block.py` 首行打印新图目录，命令从同一次输出提取目录名，避免把上次实验的图传给服务。
 
 ```bash
-uv sync --locked
 log=$(mktemp)
-uv run python docs-book/resources/block.py | tee "$log"
+uv run python docs-book/resources/block.py --paths | tee "$log"
 graph=$(sed -n 's/^data: //p' "$log")
-uv run py-osr api -d "$graph" --host 127.0.0.1 --port 8080 --workers 1
+uv run py-osr api -d "$graph" --host localhost --port 8080 --workers 1
 ```
 
-另开终端。`health` 应报出 4 条 way、2 个路由节点。如果是 6 和 4，当前加载的是加了步道的版本。
+在另一终端请求 `GET /api/health`。双步道图应报告 `n_ways=6`、`n_nodes=4`。原图为 4 和 2。规模只能排除一部分数据错误，修改限速后这两个数都不会变。
 
 ```bash
-curl -fsS http://127.0.0.1:8080/api/health
-curl -fsS http://127.0.0.1:8080/api/route \
+curl -fsS http://localhost:8080/api/health
+curl -fsS http://localhost:8080/api/route \
   -H 'Content-Type: application/json' \
-  -d '{"start":{"lng":-0.001,"lat":0.00005},
-       "destination":{"lng":0.007,"lat":0.00005},
-       "profile":"car"}' > ride.json
+  -d '{"profile":"car","direction":"forward","max":137,
+       "start":{"lat":0.00005,"lng":-0.001},
+       "destination":{"lat":0.00005,"lng":0.007}}'
 ```
 
-读取响应时把线条与属性放在一起看。`geometry.coordinates` 中经度在前。脚本里构造的 `GeoPos` 参数则是纬度在前。
+`api/app.py` 的 `RouteRequest` 默认采用步行、正向搜索、成本上限 3,600。`max` 范围为 1 至 100,000。`routing` 只接受兼容值 `"dijkstra"`，省略即可。处理函数随后进入 `Router.route`，内部运行第五章的 A*。发送 `"astar"` 会被参数检查拒绝。
 
-```python
-import json
+## 分段核对
 
-with open("ride.json") as f:
-    ride = json.load(f)
-print(ride["metadata"])
-for feature in ride["features"]:
-    p = feature["properties"]
-    line = feature["geometry"]["coordinates"]
-    print(p["osm_way_id"], p["distance"], p["cost"], len(line))
+`api/geojson.py` 的 `route_to_feature_collection` 把 `Segment` 转成 `LineString`，坐标顺序为 `[lng, lat]`。对上面的请求，`metadata` 为 `{"duration":136,"distance":901.0}`。逐个取出 `features[i].properties` 可以得到下表。
+
+| 序号 | `osm_way_id` | `distance` | `cost` | 几何方向 |
+|--:|--:|--:|--:|:--|
+| 0 | 0 | 117 | 8 | P 至 A |
+| 1 | 13 | 667 | 120 | A 至 B |
+| 2 | 0 | 117 | 8 | B 至 Q |
+
+两端用 0 表示无实际 way 的虚拟段。坐标可能因 float32 存储产生微小尾差，也可能连续重复。第 1 段的首点接近 $[0,0]$，末点接近 $[0.006,0]$。客户端做几何比对应使用距离容差，不能要求字符串完全一致。
+
+`metadata` 没有总成本字段，分段也没有各自的 `duration`。本例没有附加惩罚，所以成本和恰等于预计秒数。若要给司机展示时间，读取 `metadata.duration`。若要诊断选路，另取每段 `cost`。
+
+## 零层、方向与请求错误 {#level-requests}
+
+省略 `level` 会得到 `Level(0)`，代表未知楼层。显式输入 0 会调用 `Level.from_float`。设楼层数为 $\ell$，先截断到 $[-8,7.5]$，再按四分之一层编码为 $1+\operatorname{round}(4(\ell+8))$。因此零层的编码是 33。两者经 `to_float` 都可能显示 0.0，不能从响应反推是否传入楼层。
+
+`direction="backward"` 改变搜索时的方向判定与重建次序。要请求真实返程，最容易复核的做法是保持 `forward`，交换 `start` 和 `destination`。汽车的 `uturn=false` 同时改变状态表示和执行路径，其适用范围见[第八章](07-benchmark.qmd)。
+
+| 相对上例的修改 | HTTP | 触发条件 |
+|:--|--:|:--|
+| 无 | 200 | 总成本 136 小于 137 |
+| `max=136` | 404 | 接入终点后达到严格上限 |
+| `max=0` | 422 | 请求模型校验失败 |
+| `routing="astar"` | 400 | 路由算法参数不支持 |
+| 终点等于起点，`max=1` | 200 | 直接连接，0 米、60 秒 |
+
+最后一行由 `_try_direct` 决定。起终点球面距离严格小于 8 米时，程序先返回一个虚拟段，固定成本和时长均为 60，未进入匹配和常规上限检查。总距离保留浮点值，段距离取整数部分。因此极近查询不能用于证明道路连通。常规 404 也不能单独区分没有匹配、预算不足和图上不可达。
+
+## 查验底图
+
+`POST /api/graph`、`/api/levels` 和 `/api/platforms` 都接受范围请求，坐标顺序是最小经度、最小纬度、最大经度、最大纬度。
+
+```json
+{"waypoints":[-0.003,-0.001,0.009,0.004]}
 ```
 
-| 路段 | way | 米 | 成本 | 坐标个数 |
-|:--|--:|--:|--:|--:|
-| P → A | 0 | 117 | 8 | 2 |
-| A → C → D → B | 14 | 667 | 80 | 4 |
-| B → Q | 0 | 117 | 8 | 2 |
-
-第一行的线从 $(-0.001,0)$ 开始。请求里的纬度 $0.00005$ 已在投影时落到零。最后一行同理。两段的 `osm_way_id` 都为 0，表示重建时 `way=None`。沿图找编号为 0 的 OSM 道路当然找不到。
-
-## 把距离与时间分开核验
-
-`metadata.distance` 是本例三段整数距离之和 901 米。`metadata.duration` 为 96 秒。每段属性中的 `cost` 参与选路。这个例子两边相加恰好相等，换成带惩罚的道路，`cost` 与 `duration` 可以不同。
-
-例如汽车经过一段正常需 20 秒的目的地限制道路，`CarProfile.way_cost` 返回的成本为 $20\times5+120=220$，纯行驶时间为 20。还要区分虚拟段和路网内部段。虚拟段把候选成本也写入了时长，不能直接用整条路线的成本减去惩罚来恢复每段行驶时间。
-
-## 依次改一个字段
-
-| 原图，P 一侧到 Q 一侧 | 结果 | 对应的判断 |
-|:--|:--|:--|
-| `profile="car", max=96` | 404 | 总成本必须严格小于上限 |
-| `profile="car", max=97` | 96 秒 | 允许当前路线 |
-| `profile="foot"` | 752 秒 | 步行速度默认 1.2 米每秒 |
-| `profile="bike"` | 215 秒 | 骑行速度默认 4.2 米每秒 |
-| `profile="wheelchair"` | 1,126 秒 | 此处按 0.8 米每秒计算 |
-| `routing="astar"` | 400 | 该字符串未列入接口允许值 |
-
-`routing` 当前只接受 `dijkstra`，默认也用这个名字。[HTTP 处理函数](https://github.com/dontreadthisline/py-osr/blob/1a091d8/src/py_osr/api/app.py) 校验它之后调用同一个 `Router.route`。搜索仍然计算启发值，传这个字段不能切成零启发模式。
-
-`direction` 允许 `forward` 与 `backward`，它改变搜索和边许可的解释。复现西行实验时直接交换起终点，保持 `forward`。`max` 默认 3,600，允许 1 至 100,000，按成本判断。`footSpeed` 为正数且不超过 10，供步行和轮椅模型使用。`uturn` 默认开启，只对汽车有效。
-
-还有一条捷径。起终点球面距离严格小于 8 米时，`_try_direct` 在地图匹配之前返回单段直连，成本和时长均为 60。此分支没有按一般路线执行 `max` 判断。测试图是否连通时应选距离足够远的点。
-
-## 零层的两个编码 {#level-requests}
-
-把请求改成步行，先省略起终点的 `level`，再同时填 0。讲义街区里，前者返回路线，后者得到 404。没有楼层标注的道路和明确声明位于零层的道路在此处有不同含义。
-
-`Level(0)` 的内部值 0 留给缺省楼层。显式楼层先截入 $[-8,7.5]$，按四分之一层编码。零层变成 $1+\operatorname{round}((0+8)/0.25)=33$。转回响应时，缺省和零层都会写作 0.0。不能仅凭返回的这个值决定下次请求是否填零。
-
-## 直接查图，排除画线错误
-
-```bash
-curl -fsS http://127.0.0.1:8080/api/graph \
-  -H 'Content-Type: application/json' \
-  -d '{"waypoints":[-0.003,-0.001,0.009,0.004]}' > block.json
-```
-
-这个框按最小经度、最小纬度、最大经度、最大纬度书写。`geometry` 给出 way 的形状，`edge` 给出路由节点间的连线。检查 14 号路时，原图会出现一条直穿街区的路由边和一条沿北侧绕行的折线。把 edge 直接当行驶轨迹绘制，就会得到穿墙的图。
-
-相同的框也能提交给 `POST /api/levels` 和 `POST /api/platforms`。前者列出框内的楼层，后者查询站台。`graph` 接收的 `profile` 和 `level` 目前被处理函数丢弃，不能据它的返回断言某类车辆可以通行。
-
-## 按失败位置缩小范围
-
-字段缺失、越界或类型错误通常得到 422。未知方式和方向在业务校验处返回 400。收到 404 时，检查顺序可以沿着调用栈来。先查地图范围及路旁折线点，再核对方向、楼层与连通分量，最后放宽成本预算。`did not match` 和 `over budget` 在当前协议里没有分成独立错误码。需要进一步确认时，可直接用 Python 调用 [`match`](https://github.com/dontreadthisline/py-osr/blob/1a091d8/src/py_osr/matching.py)，先看起终点各有几条合法候选。
+`graph` 中的 `edge` 表示路由节点连线，`geometry` 表示完整道路。该端点忽略请求中的 `profile` 和 `level`，做车辆检查时须自己核对 `car`、单行标记和实际行驶方向。`levels` 给出范围内道路的楼层列表，`platforms` 可按楼层过滤站台。道路按包围盒相交选入，返回几何可能延伸到查询框之外。

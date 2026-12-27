@@ -15,7 +15,8 @@ from py_osr.spatial import PointIndex
 from py_osr.types import GeoPos
 
 
-def build(root: Path, speed: int, shards: int, paths: bool, corner: bool, split: bool):
+def build(root: Path, speed: int, shards: int, paths: bool, corner: bool, split: bool,
+          ban_south: bool = False):
     coords = dict(W=(-2, 0), P=(-1, 0), A=(0, 0), B=(6, 0),
                   Q=(7, 0), E=(8, 0), C=(0, 2), D=(6, 2))
     if paths or corner:
@@ -34,6 +35,8 @@ def build(root: Path, speed: int, shards: int, paths: bool, corner: bool, split:
             tags = {"highway": "residential", "maxspeed": str(limit)}
             if wid == 13:
                 tags["oneway"] = "yes"
+                if ban_south:
+                    tags["motor_vehicle"] = "no"
             writer.add_way(mutable.Way(id=wid, nodes=[ids[n] for n in seq], tags=tags))
         if paths or corner:
             for wid, seq in ([(15, "CX"), (16, "DY")] if paths else [(15, "CX")]):

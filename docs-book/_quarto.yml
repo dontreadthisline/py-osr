@@ -3,13 +3,15 @@ project:
   output-dir: book
   resources: [resources, landing.html]
 
-lang: zh
+lang: zh-CN
 
 book:
-  title: "消失的 444 米"
-  subtitle: "py-osr 路由实验讲义"
-  description: "在弯道两角各接一条步道，汽车沿原路多出 444 米。从四条 OSM 道路追查匹配、路网编译与 A* 搜索。"
+  title: "街道路由的计算方法"
+  subtitle: "py-osr · Python 路网建模与路径查询"
+  description: "用合成街区逐项核对 PBF 抽取、压缩行索引、坐标吸附、状态代价与 GeoJSON 路线。"
   page-navigation: true
+  page-footer:
+    center: "[py-osr 源码](https://github.com/dontreadthisline/py-osr) · [© OpenStreetMap contributors](https://www.openstreetmap.org/copyright)"
   chapters:
     - index.qmd
     - 01-intro.qmd
@@ -23,6 +25,7 @@ book:
 
 format:
   indigo-atlas-html:
+    toc-title: "本章目录"
     code-copy: true
     include-in-header: [back-to-landing.html, theme-override.html]
     html-math-method:

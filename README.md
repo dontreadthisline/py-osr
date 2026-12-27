@@ -2,7 +2,7 @@
 
 一个基于 OpenStreetMap 的 Python 路由器。将 PBF 抽取为 NumPy 数组，按步行、轮椅、骑行或汽车模型查路，返回分段的 GeoJSON。移植自 [motis-project/osr](https://github.com/motis-project/osr)，覆盖的规则见[迁移记录](docs/migration.md)。
 
-**[《消失的 444 米》](https://dontreadthisline.github.io/py-osr/)** 是一套与代码配合使用的路由讲义。在弯道两端各接一条禁车步道，汽车沿同一条街西行，里程却从 901 米增加到 1,345 米。实验只用四条原有道路和两条新增步道。
+**[《街道路由的计算方法》](https://dontreadthisline.github.io/py-osr/)** 用同一组配送坐标核对 PBF、NumPy 索引、吸附、A* 状态与 GeoJSON。两条步道改变了路由节点，汽车返程折线保持不变，报告里程从 901 米变为 1,345 米。运行 [verify.py](docs-book/resources/verify.py) 可复算标签和接口边界，另见[汽车快路径的禁行反例](https://dontreadthisline.github.io/py-osr/07-benchmark.html)。
 
 [重做实验](https://dontreadthisline.github.io/py-osr/01-intro.html) · [节点与计长](https://dontreadthisline.github.io/py-osr/02-data-model.html) · [A* 单步演示](https://dontreadthisline.github.io/py-osr/04-search.html) · [HTTP 示例](https://dontreadthisline.github.io/py-osr/08-api.html)
 

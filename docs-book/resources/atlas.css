@@ -1,4 +1,4 @@
-.osr-lab{--ink:#143f42;--green:#0a695e;--red:#b83e19;color:var(--ink);background:#f5f3ea;border-block:1px solid #b9c8bb;padding:1rem min(3%,1rem);margin:1.6rem 0;line-height:1.6;container-type:inline-size;font:500 15px/1.55 system-ui,sans-serif}
+.osr-lab{--ink:#2f2a1d;--green:#2f6b52;--red:#a63a2a;color:var(--ink);background:#f5f3ea;border-block:1px solid #b9c8bb;padding:1rem min(3%,1rem);margin:1.6rem 0;line-height:1.6;container-type:inline-size;font:500 15px/1.55 var(--gen-font-serif,serif)}
 .osr-controls{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:center}
 .osr-controls label{display:flex;align-items:center;gap:.35rem;font-size:.9em;cursor:pointer}
 .osr-controls input,.osr-controls select{accent-color:var(--green);max-width:100%;font:inherit}
@@ -16,3 +16,8 @@
 .osr-lab .meter{margin:.65rem 0;font-variant-numeric:tabular-nums}
 .osr-lab .meter i{display:block;height:.6em;max-width:100%;margin-top:.3em;background:#0e6b5c}
 @container(max-width:420px){.osr-lab text{font-size:21px}.osr-lab .array span{min-width:1.5em;font-size:14px}}
+
+.plate .osr-lab{background:transparent;border:0;margin:0;padding:.4rem 0}
+.plate .osr-lab output{border-color:#d9cfb2}
+.plate .osr-controls{font-size:16px}
+.osr-controls select{min-width:4em}

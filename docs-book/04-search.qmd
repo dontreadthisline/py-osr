@@ -1,591 +1,95 @@
-# 同一个路口的两份到达记录 {#sec-search}
+# 状态空间、代价函数与 A* 查询 {#sec-search}
 
-把手指放到 A 上。左边接入花了 8 秒。向南街去，120 秒后抵达 B。若从北街去，在接上步道的图中要依次经过 C、D，花 134 秒。两条路在 B 见面，能否直接扔掉晚到的记录？
+接入两条步道后，东行汽车能从南街或北街到 B。若还要从 B 开往 D，沿北街刚刚抵达的车需要掉头，沿南街驶来的车则无需掉头。因此到达 B 的最低成本不足以决定下一步的最低成本。本章计算这次东行查询，使用默认汽车模型和 3,600 的成本上限。
 
-## 给“到达”补上一项条件
+## 何时可以合并标签
 
-假定下一步从 B 向 D 开。沿南街来，进入北街是一处普通转弯。沿北街来，刚从 D 过来又开回 D，模型另收 120 秒掉头成本。同样的 B → D，价格要看车从哪儿来。
+设两条路径到达同一点。若它们允许的后续动作完全相同，且每种后续动作的增量代价都相同，可以只保留累计代价较小的一条。证明很直接，给两条路径接上任意相同的后缀，代价之差不变。
 
-把数字换一下，设从 D 来的车在第 60 秒抵达 B，从南街来的车在第 80 秒抵达 B。去 D 的普通成本为 27 秒。两条延伸的成本为
+`profiles.py` 用 `Label(node, state, cost)` 描述到达记录。前两项决定键，最后一项用于松弛。不同模型保留的信息如下。
 
-$$
-60+120+27=207,\qquad 80+27=107.
-$$
+| 模型 | 同一节点还须区分 | 搜索存储 |
+|:--|:--|:--|
+| 步行、轮椅 | 楼层编码 | 字典 |
+| 默认汽车 | 到达道路在该节点内的位置、方向 | 字典 |
+| 自行车、关闭掉头检测的汽车 | 无额外状态 | 节点数组 |
 
-晚到 20 秒的记录最终省了 100 秒。这个局部比较说明，若只知道“此刻车在 B”，就写不出下一步的成本。要在一张图上使用每条边成本固定的最短路算法，可以细分顶点，把足以决定下一步的历史也存进去。
+汽车用 $s=2i+d$ 编码。$i$ 是道路在该节点的反向索引行中的槽号，$d=0$ 表示顺着 way，$d=1$ 表示逆着 way。`way_pos_in_node` 在目标节点重新定位槽号，同一条路在两个节点的槽号可能不同。
 
-在本例 B 的反向表里，11 号路不出现，12、13、14 分居槽位 0、1、2。向道路引用的正向行驶取 0，反向取 1。沿 14 号路从 D 抵达 B，状态为 $2\times2+0=4$。沿南街抵达则是 2。B 的节点号为 1，字典搜索用 `64 * node + min(state, 63)` 做键，分别得到 68 和 66。
+`search.flat_key` 对非负状态取 $64n+\min(s,63)$。B 的节点号 $n=1$，反向行对应 12、13、14 号路。顺着南街到达的键为 $64+2=66$，顺着北街到达的键为 $64+4=68$。当某个路口有超过 32 个关联项时，截断可能使不同来路共用键。分析高连接度路口须核对这个上限。
 
-这套编码有上限。若有第 33 个槽位，状态 64 和 65 都会被压成 63。此时几条本应分别保存的路径可能互相覆盖。起步时也有一项简化，汽车会为匹配道路在该节点的槽位生成正反两个标签。上面的掉头判定说明的是**路网内部展开**。
+步行保留楼层是因为同一位置的楼梯、电梯和水平通道可能通往不同层。`FootProfile.neighbors` 先检查目标节点和道路，能使用电梯时枚举可达楼层，其他情况调用 `get_target_level`。轮椅模式在 `way_cost` 处拒绝台阶。缺省楼层与显式零层的区别见[第七章](08-api.qmd#level-requests)。
 
-## 让堆替我们排一次序
+## 成本与预计时长
 
-先关掉掉头成本，给定接入 A 和离开 B 的方向。后续只需按路口存一笔最小成本。记 $g(v)$ 为当前发现的到达成本，$h(v)$ 为剩余成本估计，堆键为 $f=g+h$。把 $h$ 全部置零就是 Dijkstra 的顺序。
-
-以东行、已接入步道的地图为例。目标路口只有 B，汽车按 130 km/h 把到 B 的平面距离折成秒。为方便心算，下表保留一位小数。
-
-| 本次操作 | 新记录 | $g$ | $h$ | $f$ |
-|:--|:--|--:|--:|--:|
-| 入堆 | A | 8 | 18.5 | 26.5 |
-| 从 A 沿南街直达 | B | 128 | 0 | 128 |
-| 从 A 驶入北街 | C | 35 | 19.5 | 54.5 |
-| 从 C 向东 | D | 115 | 6.2 | 121.2 |
-| 试着从 D 抵达 | B | 142 | 0 | 142 |
-
-C、D 都比已经入堆的 B 先弹出。最后一行比 128 贵，因此无须入堆。弹出 B 后再加上 8 秒末段，得到 136 秒。这是 `uturn=false` 的推演。开启掉头检测后，142 秒的记录会落入另一个键，候选表的组织随之变化。
-
-## 有两个目标时，余程从哪里量
-
-若终点能从两个方向进入，估计到指定某一个路口的距离可能过大。设两处入口间隔 400 米，当前就在其一，走到某个合法入口的剩余距离显然为零。
-
-[`dest_geometry`](https://github.com/dontreadthisline/py-osr/blob/1a091d8/src/py_osr/search.py) 对去重后的目标节点求经纬度均值 $O$，按中心纬度换算局部平面坐标。以最远目标到 $O$ 的距离为半径 $\rho$，所有目标都在圆盘内。对任意目标 $t$，平面三角不等式给出
+设整数边长为 $D$ 米，档位速度为 $v$ 千米每小时，$R(x)$ 表示取最近整数，恰好居中时取偶数。普通汽车路段的时间为 $t=R(3.6D/v)$ 秒。令 $I_d$ 表示该路有目的地通行惩罚，$I_u$ 表示同槽反向掉头。对允许通行的普通汽车节点，一次内部转移的成本为
 
 $$
-\|v-t\|\ge \|v-O\|-\|t-O\|\ge \|v-O\|-\rho.
+c=t+I_d(4t+120)+120I_u.
 $$
 
-查询只要存三个量，中心的两个分量和半径。每次计算 $h$ 花常数时间。代价也直观，圆盘中心即使离每个入口都很远，估计值也只能给零。
+`CarProfile.way_cost` 返回道路成本和时长，`neighbors` 再判断掉头。两项附加成本都不延长内部边的 `duration`。例如基础时间 27 秒的目的地受限边成本为 255，若同时掉头则为 375。禁行和违反单行方向直接排除，不能靠支付惩罚通过。
+
+`tags.speed_limit_kmh` 将数值向上归入 10、20、30、50、60、80、100、120 档，超过最高档取 120。示例的 36、18、30 分别写入 50、20、30。第一章的汽车路线没有目的地惩罚。
+
+| 区间 | $D$（米） | 档位 | $R(3.6D/v)$（秒） |
+|:--|--:|--:|--:|
+| S 到 A 或 B 到 T | 117 | 50 | 8 |
+| A 到 B，南街 | 667 | 20 | 120 |
+| A 到 C 或 D 到 B | 222 | 30 | 27 |
+| C 到 D | 667 | 30 | 80 |
+
+骑行和步行使用米每秒。以 $b$ 表示大路标志，$m$ 表示禁止机动车标志，二者均取 0 或 1。骑行用 $4.2-0.7b+0.5m$ 计成本。步行用 $v_f-0.2b+0.1m$，默认 $v_f=1.2$，轮椅为 0.8。有效速度为正时，对距离除以有效速度取整，内部道路时长仍按原速度计算。步行在仅允许骑行而不允许步行的可选道路上另加 90，标有独立人行道时另加 45。节点成本还可能单独增加。
+
+## 从起点标签到目标键
+
+`_start_labels` 为 A 上的 11 号路产生两个方向标签，键 0 和 1 的初值均为 8。终点候选在 B，`resolve_all_nodes` 登记三个槽位的两个方向，共六个目标键 64 至 69。登记目标不保证存在对应的入边。
+
+堆按 $f=g+h$ 排序。其中 $g$ 是已知累计成本，$h$ 是剩余成本估计。`dest_geometry` 对去重后的目标节点取经纬度均值 $o$，在以该纬度为基准的局部平面量出覆盖半径 $\rho$。`make_heuristic` 对汽车取
 
 $$
-h(v)=\max(0,\|v-O\|-\rho)\,\alpha.
+h(x)=\frac{3.6}{130}\max(0,\lVert x-o\rVert-\rho).
 $$
 
-汽车的 $\alpha=3.6/130$ 秒每米。这个证明给出的是**平面几何下界**。换成实际的整数秒要当心。例如长 5 米、按 50 km/h 计的边，成本舍入为 0 秒，5 米乘 $\alpha$ 却是正数。再考虑大圆距离和平面投影的差别，不能把几何不等式当成所有已编译边的一致性证明。
-
-## 从六个顶点看一次改写
-
-下面切到一张小图。它的权重和启发值都写在图里，可以逐条验算。先看 b。s 直接过去要 5，经 a 过去只要 3。第二次入堆只更新成本表，不去堆中找那条旧的 5。
+平面两轴每度分别取 $111320\cos\varphi_o$ 和 $111320$ 米。由三角不等式，圆外点到任一目标的平面距离至少为到圆的距离。本例只有 B，$\rho=0$。A、B、C、D 的估值分别约为 18.50、0、19.50、6.17。
 
 ```{=html}
-<div id="asstep">
-  <div class="asstep-row">
-    <svg id="asstep-g" role="img" aria-label="六点图，橙线为正在检查的边或最后的路径" viewBox="0 0 340 250"></svg>
-    <pre class="asstep-code" id="asstep-code"></pre>
-  </div>
-  <div class="asstep-state">
-    <div><b>u（当前弹出）</b>：<span id="asstep-u">—</span></div>
-    <div><b>open（堆内条目，按键升序）</b>：<span id="asstep-open">—</span></div>
-    <div><b>closed（已确定）</b>：<span id="asstep-closed">—</span></div>
-  </div>
-  <div class="asstep-ctrl">
-    <button id="asstep-mode" type="button">切到 Dijkstra（h=0）</button>
-    <button id="asstep-stepb" type="button">单步</button>
-    <button id="asstep-playb" type="button">播放</button>
-    <button id="asstep-reset" type="button">重置</button>
-  </div>
-  <div id="asstep-note" class="asstep-note">点"单步"开始。</div>
-  <div class="asstep-legend">图例：浅绿＝在堆中 · 深绿＝已确定 · 橙圈＝当前 u · 橙线＝正在松弛的边 / 最终路径 · 节点下方 h 为到终点的估计（Dijkstra 模式不使用）</div>
-</div>
-<style>
-#asstep{max-width:660px;margin:14px auto 6px;}
-.asstep-row{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch;}
-#asstep-g{flex:0 0 340px;max-width:100%;height:auto;background:#faf9f6;border:1px solid #d8dfdc;border-radius:4px;}
-.asstep-code{flex:1 1 280px;background:#f5f4ef;border:1px solid #d8dfdc;border-radius:4px;padding:10px 14px;margin:0;font-size:11px;line-height:1.85;font-family:ui-monospace,Menlo,monospace;overflow-x:auto;white-space:pre;color:#1c2b2d;}
-.asstep-code span{display:inline-block;width:100%;}
-.asstep-code span.hl{background:#e6d5c8;border-radius:3px;}
-.asstep-state{font-size:11px;margin-top:10px;font-family:ui-monospace,Menlo,monospace;color:#1c2b2d;line-height:2.1;}
-.asstep-state b{color:#5f7072;font-family:'Kaiti SC','STKaiti',KaiTi,serif;font-weight:600;}
-.asstep-state span{color:#0e6b5c;}
-.asstep-ctrl{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;}
-.asstep-ctrl button{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#eef4f2;background:#0e6b5c;border:none;border-radius:4px;padding:5px 12px;cursor:pointer;}
-.asstep-ctrl button:hover{background:#0a5246;}
-.asstep-note{font-size:12px;color:#c2410c;margin-top:8px;min-height:1.6em;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
-.asstep-legend{font-size:10.5px;color:#5f7072;margin-top:4px;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
-</style>
-<script>
-(function () {
-  "use strict";
-  var NS = "http://www.w3.org/2000/svg";
-  var NODES = {
-    s: { x: 50,  y: 190, h: 7 }, a: { x: 120, y: 130, h: 5 }, b: { x: 140, y: 200, h: 4 },
-    c: { x: 220, y: 110, h: 3 }, d: { x: 260, y: 175, h: 1 }, t: { x: 310, y: 50,  h: 0 }
-  };
-  var NAMES = ["s", "a", "b", "c", "d", "t"];
-  var EDGES = [
-    ["s", "a", 2, 78, 150], ["s", "b", 5, 95, 215], ["a", "b", 1, 112, 166],
-    ["a", "c", 6, 168, 110], ["b", "c", 2, 162, 172], ["b", "d", 7, 202, 213],
-    ["c", "d", 2, 252, 138], ["c", "t", 4, 246, 74],  ["d", "t", 1, 299, 104]
-  ];
-  var ADJ = {};
-  NAMES.forEach(function (n) { ADJ[n] = []; });
-  EDGES.forEach(function (e) {
-    ADJ[e[0]].push([e[1], e[2]]);
-    ADJ[e[1]].push([e[0], e[2]]);
-  });
-
-  function buildTrace(useH) {
-    var h = function (n) { return useH ? NODES[n].h : 0; };
-    var g = {}, pred = {}, closed = {};
-    var heap = [], tie = 0;
-    var pops = 0, stale = 0;
-    var trace = [];
-    function snap(u, edge, extra) {
-      var nodes = {};
-      NAMES.forEach(function (n) {
-        var st = (g[n] !== undefined) ? "open" : "far";
-        if (closed[n]) st = "closed";
-        nodes[n] = { st: st, g: (g[n] === undefined) ? null : g[n] };
-      });
-      var s = {
-        nodes: nodes,
-        openList: heap.slice().sort(function (x, y) { return x[0] - y[0] || x[1] - y[1]; })
-          .map(function (e) { return e[2] + "(" + e[0] + ")"; }),
-        closedList: NAMES.filter(function (n) { return closed[n]; }),
-        u: u, edge: edge || null
-      };
-      if (extra) for (var k in extra) s[k] = extra[k];
-      return s;
-    }
-    g["s"] = 0; pred["s"] = null;
-    heap.push([h("s"), tie++, "s"]);
-    trace.push({ lines: [0, 1], note: "初始化：g[s]=0，s 入堆（键 = " + h("s") + "）", state: snap(null, null) });
-
-    while (heap.length) {
-      heap.sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; });
-      var e = heap.shift();
-      var u = e[2];
-      pops++;
-      if (closed[u]) {
-        stale++;
-        trace.push({ lines: [4], note: "弹出 " + u + "（键 = " + e[0] + "）——旧条目：" + u + " 已确定，跳过（惰性删除）", state: snap(u, null) });
-        continue;
-      }
-      trace.push({ lines: [3], note: "弹出 " + u + "（键 = " + e[0] + " 最小）", state: snap(u, null) });
-      closed[u] = true;
-      trace.push({ lines: [5], note: "确定 " + u + "：g[" + u + "] = " + g[u] + " 已是最终最短距离，之后不再变", state: snap(u, null) });
-      if (u === "t") {
-        var path = [], cur = "t";
-        while (cur !== null) { path.unshift(cur); cur = pred[cur]; }
-        var pathSet = {};
-        for (var i = 0; i + 1 < path.length; i++) pathSet[path[i] + "-" + path[i + 1]] = 1;
-        trace.push({ lines: [6], note: "t 是目标：回溯 pred，返回路径 " + path.join("→") + "，代价 " + g["t"], state: snap("t", null, { path: path, pathSet: pathSet }) });
-        trace.push({ lines: [6], note: "完成：最短路径 " + path.join("→") + "，代价 " + g["t"] + "。共弹出 " + pops + " 次（含 " + stale + " 次旧条目跳过），确定 " + NAMES.filter(function (n) { return closed[n]; }).length + " 个节点。", state: snap("t", null, { path: path, pathSet: pathSet, finished: true }) });
-        return trace;
-      }
-      for (var j = 0; j < ADJ[u].length; j++) {
-        var v = ADJ[u][j][0], c = ADJ[u][j][1];
-        var old = g[v];
-        var ng = g[u] + c;
-        if (old === undefined || ng < old) {
-          g[v] = ng; pred[v] = u;
-          heap.push([ng + h(v), tie++, v]);
-          trace.push({ lines: [7, 8, 9, 10], note: "松弛 " + u + "→" + v + "：" + g[u] + " + " + c + " < " + (old === undefined ? "∞" : old) + "，g[" + v + "] = " + ng + "，" + v + " 入堆（键 = " + (ng + h(v)) + "）", state: snap(u, [u, v]) });
-        } else {
-          trace.push({ lines: [7], note: "检查 " + u + "→" + v + "：" + g[u] + " + " + c + " ≥ " + old + "，不更新", state: snap(u, [u, v]) });
-        }
-      }
-    }
-    return trace;
-  }
-
-  var CODE = [
-    "open ← 优先队列，键 = g + h",          // 0
-    "g[s] ← 0；push(s, g[s]+h(s))",         // 1
-    "while open 非空：",                     // 2
-    "    u ← pop()               # 键最小", // 3
-    "    if u ∈ closed：continue # 旧条目",  // 4
-    "    closed ← closed ∪ {u}   # 确定 u",  // 5
-    "    if u ∈ 目标：回溯 pred，返回",       // 6
-    "    for 出边 (u → v, 代价 c)：",         // 7
-    "        if g[u] + c < g[v]： # 松弛",    // 8
-    "            g[v] ← g[u]+c；pred[v] ← u",// 9
-    "            push(v, g[v]+h(v))"          // 10
-  ];
-
-  var useH = true, trace = buildTrace(true), idx = 0, timer = null, playing = false;
-
-  var svgEl = document.getElementById("asstep-g");
-  var codeEl = document.getElementById("asstep-code");
-  var noteEl = document.getElementById("asstep-note");
-  var uEl = document.getElementById("asstep-u");
-  var openEl = document.getElementById("asstep-open");
-  var closedEl = document.getElementById("asstep-closed");
-  var playBtn = document.getElementById("asstep-playb");
-  var modeBtn = document.getElementById("asstep-mode");
-
-  function el(name, attrs, text) {
-    var e = document.createElementNS(NS, name);
-    for (var k in attrs) e.setAttribute(k, attrs[k]);
-    if (text !== undefined) e.textContent = text;
-    return e;
-  }
-
-  function render() {
-    var step = trace[idx];
-    // code panel
-    codeEl.innerHTML = "";
-    CODE.forEach(function (line, i) {
-      var sp = document.createElement("span");
-      if (step.lines.indexOf(i) >= 0) sp.setAttribute("class", "hl");
-      sp.textContent = line + "\n";
-      codeEl.appendChild(sp);
-    });
-    // graph
-    svgEl.innerHTML = "";
-    var st = step.state;
-    EDGES.forEach(function (e) {
-      var onPath = st.pathSet && (st.pathSet[e[0] + "-" + e[1]] || st.pathSet[e[1] + "-" + e[0]]);
-      var active = st.edge && ((st.edge[0] === e[0] && st.edge[1] === e[1]) || (st.edge[0] === e[1] && st.edge[1] === e[0]));
-      svgEl.appendChild(el("line", {
-        x1: NODES[e[0]].x, y1: NODES[e[0]].y, x2: NODES[e[1]].x, y2: NODES[e[1]].y,
-        stroke: (onPath || active) ? "#c2410c" : "#9aa8a9",
-        "stroke-width": onPath ? 3 : (active ? 2.2 : 1.2)
-      }));
-      svgEl.appendChild(el("text", { x: e[3], y: e[4], "font-size": 10, fill: "#5f7072", "font-family": "ui-monospace,Menlo,monospace", "text-anchor": "middle" }, String(e[2])));
-    });
-    NAMES.forEach(function (n) {
-      var info = st.nodes[n];
-      var fill = "#fff", stroke = "#b9c3c0", txt = "#5f7072";
-      if (info.st === "open") { fill = "#dde9e2"; stroke = "#0e6b5c"; txt = "#1c2b2d"; }
-      if (info.st === "closed") { fill = "#2f6b52"; stroke = "#0e6b5c"; txt = "#fff"; }
-      if (st.finished || (st.path && st.path.indexOf(n) >= 0)) { stroke = "#c2410c"; }
-      svgEl.appendChild(el("circle", { cx: NODES[n].x, cy: NODES[n].y, r: 15, fill: fill, stroke: (st.u === n && !st.finished) ? "#c2410c" : stroke, "stroke-width": (st.u === n) ? 2.8 : 1.6 }));
-      if (n === "t") svgEl.appendChild(el("circle", { cx: NODES[n].x, cy: NODES[n].y, r: 19, fill: "none", stroke: "#c2410c", "stroke-width": 1.2, "stroke-dasharray": "3 2" }));
-      svgEl.appendChild(el("text", { x: NODES[n].x, y: NODES[n].y + 4, "font-size": 11.5, fill: txt, "font-family": "ui-monospace,Menlo,monospace", "font-weight": 600, "text-anchor": "middle" }, n));
-      svgEl.appendChild(el("text", { x: NODES[n].x, y: NODES[n].y - 20, "font-size": 8.5, fill: info.g === null ? "#b9c3c0" : "#c2410c", "font-family": "ui-monospace,Menlo,monospace", "text-anchor": "middle" }, "g=" + (info.g === null ? "∞" : info.g)));
-      if (useH) svgEl.appendChild(el("text", { x: NODES[n].x, y: NODES[n].y + 28, "font-size": 8.5, fill: "#9aa8a9", "font-family": "ui-monospace,Menlo,monospace", "text-anchor": "middle" }, "h=" + NODES[n].h));
-    });
-    // state panel
-    uEl.textContent = step.state.u === null ? "—" : step.state.u;
-    openEl.textContent = step.state.openList.length ? step.state.openList.join("  ") : "（空）";
-    closedEl.textContent = step.state.closedList.length ? step.state.closedList.join(", ") : "（空）";
-    noteEl.textContent = step.note;
-    playBtn.textContent = playing ? "暂停" : "播放";
-  }
-
-  function stop() {
-    playing = false;
-    if (timer) { clearInterval(timer); timer = null; }
-    render();
-  }
-
-  document.getElementById("asstep-stepb").addEventListener("click", function () {
-    if (playing) stop();
-    if (idx < trace.length - 1) { idx++; render(); }
-  });
-  playBtn.addEventListener("click", function () {
-    if (playing) { stop(); return; }
-    if (idx >= trace.length - 1) idx = 0;
-    playing = true;
-    timer = setInterval(function () {
-      if (idx >= trace.length - 1) { stop(); return; }
-      idx++; render();
-    }, 750);
-    render();
-  });
-  document.getElementById("asstep-reset").addEventListener("click", function () { stop(); idx = 0; render(); noteEl.textContent = "已重置。点单步开始。"; });
-  modeBtn.addEventListener("click", function () {
-    stop();
-    useH = !useH;
-    CODE[0] = useH ? "open ← 优先队列，键 = g + h" : "open ← 优先队列，键 = g";
-    CODE[1] = useH ? "g[s] ← 0；push(s, g[s]+h(s))" : "g[s] ← 0；push(s, g[s])";
-    CODE[10] = useH ? "            push(v, g[v]+h(v))" : "            push(v, g[v])";
-    trace = buildTrace(useH);
-    idx = 0;
-    modeBtn.textContent = useH ? "切到 Dijkstra（h=0）" : "切到 A*（键 = g+h）";
-    render();
-  });
-
-  trace = buildTrace(useH);
-  render();
-})();
-</script>
+<figure class="plate" id="asstep"><div class="osr-lab" data-atlas="heap" id="asdemo"></div>
+<figcaption>图 5.1　双步道图的东行搜索。按出堆次序观察累计成本和前驱。B 的两个状态分别保留，箭头按 way 的正向绘制。</figcaption></figure>
 ```
 
-切到 Dijkstra 播放，留意堆里 b 的两份记录。弹出旧记录时若其 $g$ 大于表中当前值，直接跳过。再看 t。经 c 直接进去时暂记 9，经 d 过去只要 8。第一次**发现**终点时仍可能有更便宜的前缀在堆里。
+1. 先弹出 A 的两个初始标签。第一份写入 B 的键 66，$g=8+120=128$，以及 C 的键 128，$g=8+27=35$。另一份给出相同值，严格小于判断不成立。
+2. C 的优先级为 54.50。继续到 D 写入键 192，$g=115$。若立刻返回 A，要加掉头成本，得到 $35+27+120=182$。
+3. D 的优先级约 121.17，早于 128 出堆。它把 B 的键 68 设为 $115+27=142$。逆向回 C 的候选则为 $115+80+120=315$。
+4. 键 66 先于 68 出堆。由 66 到 D 无需掉头，成本为 155。由 68 原路返回需 289。随后从 155 的 D 逆向到 C，可把 315 降为 235。旧记录留在堆中，弹出时被跳过。
 
-## 一致性为何管用
+`_best_candidate` 对 B 的两份可达记录加上终点接入成本 8，得到 136 与 150。东行选 13 号路。西行不能逆穿南街，北街三段加接入共 $8+27+80+27+8=150$ 秒。
 
-当每条有向边都满足 $h(u)\le c(u,v)+h(v)$，把边权换写成
+## 松弛、早停与成立条件
 
-$$
-c'(u,v)=c(u,v)+h(v)-h(u).
-$$
+下面保留 `run_astar_dict` 中影响终止的步骤。堆还有递增序号，用于打破相同优先级。`cost` 存当前最好值，`pred` 只在严格改善时更新。
 
-新边权全非负。沿一条路径相加，中间顶点的 $h$ 一正一负抵消，仅剩 $g(v)+h(v)-h(s)$。减去的 $h(s)$ 对所有候选相同，所以按这个新成本运行 Dijkstra，顺序与 A* 一致。此时从堆里取出的首个有效记录可以定案。
-
-丢掉一条过期记录只依赖当前已知的更优值。永久拒绝后来改善的记录则需要额外条件。`run_astar_dict` 和 `run_astar_fast` 在出现更低成本时仍会入堆。二者还有独立的早停逻辑，不能把教科书里的无剪枝结论直接套上去。
-
-## 观察一条墙的代价
-
-现在把几何和成本都放到同一套单位里。网格允许横竖走 1，斜走 $\sqrt2$，禁止斜穿墙角。欧氏距离满足一致性。先单步走到墙边，再播放到结束，比较两侧最终的路径成本和展开数。
-
-```{=html}
-<div id="asdemo">
-  <div class="asdemo-panels">
-    <figure class="asdemo-fig">
-      <canvas id="asdemo-cvD" width="544" height="336"></canvas>
-      <figcaption>Dijkstra（h = 0）<span id="asdemo-cntD">已展开 0 个节点</span></figcaption>
-    </figure>
-    <figure class="asdemo-fig">
-      <canvas id="asdemo-cvA" width="544" height="336"></canvas>
-      <figcaption>A*（h = 欧氏距离）<span id="asdemo-cntA">已展开 0 个节点</span></figcaption>
-    </figure>
-  </div>
-  <div class="asdemo-ctrl">
-    <button id="asdemo-play" type="button">播放</button>
-    <button id="asdemo-stepb" type="button">单步</button>
-    <button id="asdemo-reset" type="button">重置</button>
-    <span id="asdemo-note"></span>
-  </div>
-  <div class="asdemo-legend">深色＝已确定 · 浅色＝已触及（在堆中） · 橙线＝最终路径 · 灰块＝障碍</div>
-</div>
-<style>
-#asdemo{max-width:660px;margin:14px auto 6px;}
-.asdemo-panels{display:flex;gap:12px;flex-wrap:wrap;}
-.asdemo-fig{flex:1 1 300px;margin:0;}
-.asdemo-fig canvas{width:100%;height:auto;display:block;background:#faf9f6;border:1px solid #d8dfdc;border-radius:4px;}
-.asdemo-fig figcaption{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#1c2b2d;text-align:center;margin-top:4px;}
-.asdemo-fig figcaption span{display:block;color:#5f7072;font-size:10px;margin-top:2px;}
-.asdemo-ctrl{display:flex;gap:8px;align-items:center;margin-top:10px;flex-wrap:wrap;}
-.asdemo-ctrl button{font-family:ui-monospace,Menlo,monospace;font-size:11px;color:#eef4f2;background:#0e6b5c;border:none;border-radius:4px;padding:5px 14px;cursor:pointer;}
-.asdemo-ctrl button:hover{background:#0a5246;}
-.asdemo-ctrl span{font-size:11px;color:#c2410c;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
-.asdemo-legend{font-size:10.5px;color:#5f7072;text-align:center;margin-top:6px;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
-.asdemo-code{display:flex;gap:14px;flex-wrap:wrap;margin:12px 0 4px;}
-.asdemo-code>div{flex:1 1 300px;min-width:0;}
-.asdemo-pre{background:#f5f4ef;border:1px solid #d8dfdc;border-radius:4px;padding:12px 14px;margin:0;font-size:11.5px;line-height:1.75;font-family:ui-monospace,Menlo,monospace;overflow-x:auto;color:#1c2b2d;white-space:pre;}
-.asdemo-pre .asdemo-diff{background:#e6d5c8;border-radius:3px;padding:1px 4px;font-weight:600;}
-.asdemo-cap{font-size:10.5px;color:#5f7072;text-align:center;margin-top:5px;font-family:'Kaiti SC','STKaiti',KaiTi,serif;}
-</style>
-<script>
-(function () {
-  "use strict";
-  var W = 34, H = 21, CS = 16;
-  var SRC = { x: 3, y: 17 }, DST = { x: 30, y: 3 };
-  var walls = new Uint8Array(W * H);
-  (function () {
-    function rect(x0, y0, x1, y1) {
-      for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) walls[y * W + x] = 1;
-    }
-    rect(12, 0, 13, 13);
-    rect(16, 9, 30, 10);
-    rect(20, 14, 24, 16);
-  })();
-
-  function Solver(useH) {
-    this.useH = useH;
-    this.g = new Float64Array(W * H).fill(Infinity);
-    this.pred = new Int32Array(W * H).fill(-1);
-    this.closed = new Uint8Array(W * H);
-    this.rank = new Int32Array(W * H).fill(-1);
-    this.reached = new Uint8Array(W * H);
-    this.heap = [];
-    this.tie = 0;
-    this.expanded = 0;
-    this.done = false;
-    this.path = null;
-    var s = SRC.y * W + SRC.x;
-    this.g[s] = 0;
-    this.reached[s] = 1;
-    this.push(s);
-  }
-  Solver.prototype.h = function (n) {
-    if (!this.useH) return 0;
-    var x = n % W, y = Math.floor(n / W);
-    return Math.hypot(x - DST.x, y - DST.y);
-  };
-  Solver.prototype.push = function (n) {
-    var h = this.heap, k = this.g[n] + this.h(n);
-    h.push([k, this.tie++, n]);
-    var i = h.length - 1;
-    while (i > 0) {
-      var p = (i - 1) >> 1;
-      if (h[p][0] <= h[i][0]) break;
-      var t = h[p]; h[p] = h[i]; h[i] = t;
-      i = p;
-    }
-  };
-  Solver.prototype.pop = function () {
-    var h = this.heap, top = h[0], last = h.pop();
-    if (h.length) {
-      h[0] = last;
-      var i = 0;
-      for (;;) {
-        var l = 2 * i + 1, r = l + 1, m = i;
-        if (l < h.length && h[l][0] < h[m][0]) m = l;
-        if (r < h.length && h[r][0] < h[m][0]) m = r;
-        if (m === i) break;
-        var t = h[m]; h[m] = h[i]; h[i] = t;
-        i = m;
-      }
-    }
-    return top;
-  };
-  Solver.prototype.step = function () {
-    if (this.done) return;
-    var n = this.pop()[2];
-    if (this.closed[n]) return;
-    this.closed[n] = 1;
-    this.rank[n] = this.expanded;
-    this.expanded++;
-    if (n === DST.y * W + DST.x) {
-      this.path = [];
-      var c = n;
-      while (c >= 0) { this.path.push(c); c = this.pred[c]; }
-      this.done = true;
-      return;
-    }
-    var x = n % W, y = Math.floor(n / W);
-    for (var dy = -1; dy <= 1; dy++) {
-      for (var dx = -1; dx <= 1; dx++) {
-        if (!dx && !dy) continue;
-        var nx = x + dx, ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= W || ny >= H) continue;
-        var m = ny * W + nx;
-        if (walls[m]) continue;
-        if (dx && dy && (walls[y * W + nx] || walls[ny * W + x])) continue;
-        var c = (dx && dy) ? Math.SQRT2 : 1;
-        var ng = this.g[n] + c;
-        if (ng + 1e-9 < this.g[m]) {
-          this.g[m] = ng;
-          this.pred[m] = n;
-          this.reached[m] = 1;
-          this.push(m);
-        }
-      }
-    }
-  };
-
-  var cvD = document.getElementById("asdemo-cvD");
-  var cvA = document.getElementById("asdemo-cvA");
-  var ctxD = cvD.getContext("2d");
-  var ctxA = cvA.getContext("2d");
-  var cntD = document.getElementById("asdemo-cntD");
-  var cntA = document.getElementById("asdemo-cntA");
-  var note = document.getElementById("asdemo-note");
-  var playBtn = document.getElementById("asdemo-play");
-
-  var sd, sa, timer = null, playing = false, autoStarted = false;
-
-  function reset() {
-    if (timer) { cancelAnimationFrame(timer); timer = null; }
-    playing = false;
-    playBtn.textContent = "播放";
-    sd = new Solver(false);
-    sa = new Solver(true);
-    note.textContent = "";
-    draw();
-    updateCounts();
-  }
-
-  function drawSolver(ctx, s) {
-    ctx.clearRect(0, 0, W * CS, H * CS);
-    ctx.fillStyle = "#faf9f6";
-    ctx.fillRect(0, 0, W * CS, H * CS);
-    var i, x, y;
-    ctx.fillStyle = "#b9c3c0";
-    for (i = 0; i < W * H; i++) {
-      if (walls[i]) { x = (i % W) * CS; y = Math.floor(i / W) * CS; ctx.fillRect(x, y, CS, CS); }
-    }
-    for (i = 0; i < W * H; i++) {
-      if (!s.reached[i]) continue;
-      x = (i % W) * CS; y = Math.floor(i / W) * CS;
-      if (s.closed[i]) {
-        var t = s.rank[i] / Math.max(1, s.expanded - 1);
-        var r = Math.round(157 + (47 - 157) * t);
-        var g = Math.round(191 + (107 - 191) * t);
-        var b = Math.round(178 + (82 - 178) * t);
-        ctx.fillStyle = "rgb(" + r + "," + g + "," + b + ")";
-      } else {
-        ctx.fillStyle = "#dde9e2";
-      }
-      ctx.fillRect(x + 1, y + 1, CS - 2, CS - 2);
-    }
-    if (s.path) {
-      ctx.strokeStyle = "#c2410c";
-      ctx.lineWidth = 3;
-      ctx.lineJoin = "round";
-      ctx.lineCap = "round";
-      ctx.beginPath();
-      for (i = s.path.length - 1; i >= 0; i--) {
-        var n = s.path[i];
-        var px = (n % W) * CS + CS / 2, py = Math.floor(n / W) * CS + CS / 2;
-        if (i === s.path.length - 1) ctx.moveTo(px, py); else ctx.lineTo(px, py);
-      }
-      ctx.stroke();
-    }
-    ctx.fillStyle = "#1c2b2d";
-    ctx.beginPath();
-    ctx.arc(SRC.x * CS + CS / 2, SRC.y * CS + CS / 2, 4.5, 0, 7);
-    ctx.fill();
-    ctx.strokeStyle = "#c2410c";
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(DST.x * CS + CS / 2, DST.y * CS + CS / 2, 4.5, 0, 7);
-    ctx.stroke();
-  }
-
-  function draw() {
-    drawSolver(ctxD, sd);
-    drawSolver(ctxA, sa);
-  }
-
-  function updateCounts() {
-    cntD.textContent = "已展开 " + sd.expanded + " 个节点" + (sd.done ? " · 路径代价 " + sd.g[DST.y * W + DST.x].toFixed(2) : "");
-    cntA.textContent = "已展开 " + sa.expanded + " 个节点" + (sa.done ? " · 路径代价 " + sa.g[DST.y * W + DST.x].toFixed(2) : "");
-    if (sd.done && sa.done) {
-      var ratio = sd.expanded / Math.max(1, sa.expanded);
-      note.textContent = "两者路径代价相同（同为最优）——展开节点 " + sd.expanded + " 对 " + sa.expanded + "（" + ratio.toFixed(1) + " 倍）";
-      playing = false;
-      playBtn.textContent = "播放";
-      if (timer) { cancelAnimationFrame(timer); timer = null; }
-    }
-  }
-
-  function frame() {
-    for (var i = 0; i < 3; i++) { sd.step(); sa.step(); }
-    draw();
-    updateCounts();
-    if (playing) timer = requestAnimationFrame(frame);
-  }
-
-  playBtn.addEventListener("click", function () {
-    if (sd.done && sa.done) reset();
-    if (playing) {
-      playing = false;
-      playBtn.textContent = "播放";
-      if (timer) { cancelAnimationFrame(timer); timer = null; }
-    } else {
-      playing = true;
-      playBtn.textContent = "暂停";
-      timer = requestAnimationFrame(frame);
-    }
-  });
-  document.getElementById("asdemo-stepb").addEventListener("click", function () {
-    if (playing) playBtn.click();
-    sd.step(); sa.step();
-    draw(); updateCounts();
-  });
-  document.getElementById("asdemo-reset").addEventListener("click", reset);
-
-  reset();
-  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches && typeof IntersectionObserver === "function") {
-    var io = new IntersectionObserver(function (entries) {
-      if (entries[0].isIntersecting && !autoStarted) {
-        autoStarted = true;
-        io.disconnect();
-        playBtn.click();
-      }
-    }, { threshold: 0.4 });
-    io.observe(document.getElementById("asdemo"));
-  }
-})();
-</script>
+```text
+while heap:
+    f, order, x, g = pop_min(heap)
+    if g > cost[key(x)]: continue
+    if key(x) in goals:
+        remaining -= 1
+        if remaining == 0: break
+        bound = min(bound, 2*g + short, g + long)
+    if g > bound: break
+    for edge in neighbors(x):
+        t = g + edge.cost
+        if t >= max_cost:
+            cutoff_hit = true
+            continue
+        if t < cost.get(key(edge.target), infinity):
+            save_cost_and_predecessor(edge, x, t)
+            push(edge.target, priority=t + h(edge.target))
 ```
 
-在这张固定地图上，两侧都约为 35.73。Dijkstra 的搜索向各方向铺开，A* 优先处理朝向目标的格子。墙后必须绕行的部分没有写入欧氏距离，因而右图也会在墙前尝试多条无用的路径。
+令起终点直线距离为 $L$ 米，汽车上界函数 $U(d)=3.6d/15$。这里 `short` 为 $U(\min(L,1000))$，`long` 为 $U(10000)$。首次弹出 128 时，$L\approx889.56$，界约为 $\min(256+213.49,128+2400)=469.49$。六个目标中只有两个能到达，本次搜索最终耗尽堆。
 
-## 服务实际在哪儿停
+经典 A* 若边权非负、目标估值为零且每次转移都满足 $h(x)\le c(x,y)+h(y)$，则沿路径的优先级不下降。对一致启发式，首次有效弹出即可确定该状态的最小成本。局部投影、逐段取整和额外早停都需要单独检查。例如 1 米的高速边可能舍入成 0 秒，而两端估值仍有差异。堆按 $f$ 排序也不能保证 $g$ 单调。因而不能把经典结论直接推广到所有请求及所有候选组合。
 
-有 $S$ 个可能状态、$E$ 次有向转移时，非负边权且启发一致、每个状态只需确定一次的二叉堆实现，可以按 $O((S+E)\log(S+E))$ 估算。懒删除会让堆中同时保留多份记录。允许重新展开时，实际入堆次数更有参考价值。
-
-本项目把本轮所有终点候选转换成目标键。弹出有效的目标记录便减一次剩余计数，减至零结束。若尚有目标，记这次成本为 $g$，再收紧搜索界限。
-
-$$
-B\leftarrow\min\{B,\;2g+U(\min(d,1000)),\;g+U(10000)\}.
-$$
-
-$d$ 是用户起终点的直线距离，$U$ 由出行模型给出，汽车取 $3.6d/15$。以后弹出的记录若 $g>B$，整个循环结束。另有请求的 `max`，新路径达到它就不再入堆。前者作用于整轮搜索，后者作用于一次松弛。
-
-注意堆按 $f$ 排序，$g$ 未必单调。两条记录 $(g,h)=(101,0),(99,5)$ 会按 101、104 的顺序出堆。若 $B=100$，第一条就能让第二条得不到处理。因此把 $B$ 视作工程上的搜索范围限制更准确。这个例子说明排序和停止条件的关系，并不主张刚才的街区触发了该剪枝。
+若实际考察 $E'$ 次转移，连同初始标签共入堆 $P$ 次，堆维护与转移比较耗时为 $O(E'+P\log(P+1))$，另计邻接生成和槽位查找。该计数包含重复改写和失效项，比只报物理路口数更适合比较两种状态表示。

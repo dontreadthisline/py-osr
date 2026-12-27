@@ -1,32 +1,50 @@
-# 北街的两条新步道 {#sec-about .unnumbered}
+# 配送路线的计算与核验 {#sec-about .unnumbered}
 
-给地图添了两条步道。两条都禁止机动车进入，也都不通往别处。从西向东再开一次车，导航把我们从北街引到了南街。
+一家配送站把发车点和收货点交给路由服务，调度员按行驶时间排班，司机按地图上的折线行驶，结算系统读取里程。一次地图更新只新增了两条禁止机动车进入的步道。返程仍沿同一条街行驶，接口给出的里程却从 901 米变成 1,345 米。应当先查哪一项数据？
 
-把修改前后的结果打印出来，先看里程。
+这三个使用者读的是同一次计算的不同结果。要解释差异，需要同时保留道路的原始点列、搜索采用的边长和最后输出的分段。全书用一份可以从零生成的街区数据，逐项核对这三份记录。
 
-| 版本 | 汽车东行 | 汽车西行 |
-|:--|--:|--:|
-| 未加步道 | 901 米 | 901 米 |
-| 加了步道 | 901 米 | 1,345 米 |
+## 请求与结果
 
-回程向西，南街禁止逆行，车得绕到北街。奇怪的是，两版地图里西行的车一直在走**同一条路**。把两次返回的路线叠起来，连弯都拐在同一个地方。多出的 444 米从哪里来？
+以汽车为例。输入为两个 WGS84 坐标、行驶方向和代价上限。服务先给坐标选取可接入的道路，再在图上计算路线。Python 调用返回 `RoutePath` 或 `None`。HTTP 成功时返回 GeoJSON，其中 `metadata` 存里程与预计时长，`features` 存分段几何和代价。
 
-## 一次可以重做的实验
+| 读者要核对的量 | 单位 | 读取位置 |
+|:--|:--|:--|
+| 实际送入搜索器的边长 | 米 | `way_dist_data` |
+| 搜索比较的总成本 | 秒等价量 | `RoutePath.cost` |
+| 模型估计的行驶时间 | 秒 | `metadata.duration` |
+| 可绘制的坐标序列 | 度 | `geometry.coordinates` |
 
-我用八个 OSM 节点和四条路编了一个街区。把它放在赤道上，横竖一格都约 111 米，拿纸笔就能验算。随后在北街的两个拐弯处各引出一条步道，保留原来所有坐标、道路编号和限速。两份数据各自经过 py-osr 的 PBF 抽取、图加载、位置匹配、路径搜索和 GeoJSON 转换。
+图上距离由抽取器事先计算，坐标序列在查询完成后才恢复。即使能从坐标重新量出更准确的曲线长度，也不能据此倒推堆中曾经比较过的成本。
 
-下面的开关按这份街区的整数边权计算。先点「向西返程」，再来回切换「接入两条步道」。橙线是汽车经过的街道，箭头只标南街的通行方向。绿虚线连接原图中计量北街长度的两点。
+## 数据流与阅读顺序
 
 ```{=html}
-<div class="osr-lab" data-atlas="route"></div>
+<figure class="plate">
+<svg viewBox="0 0 490 332" role="img" aria-label="离线 PBF 经收集与后处理保存为数组，在线加载图和索引，匹配后进入两套搜索器并重建">
+<defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5 0 10Z" fill="#35567f"/></marker></defs>
+<g fill="none" stroke="#35567f" stroke-width="1.6" marker-end="url(#arrow)">
+<path d="M86 45H135"/><path d="M320 45H365"/><path d="M420 67V105H246V126"/>
+<path d="M103 148H132"/><path d="M245 170V193H124V214"/><path d="M245 170V193H366V214"/>
+<path d="M124 255V297H148"/><path d="M366 255V297H342"/>
+</g>
+<g fill="#f2ead6" stroke="#b7ab8a">
+<rect x="8" y="24" width="78" height="42"/><rect x="136" y="24" width="184" height="42"/><rect x="366" y="24" width="110" height="42"/>
+<rect x="133" y="127" width="224" height="43"/><rect x="20" y="215" width="208" height="40"/><rect x="262" y="215" width="208" height="40"/><rect x="149" y="276" width="192" height="42"/>
+</g>
+<path d="M6 86H484" stroke="#b7ab8a" stroke-dasharray="4 5"/>
+<g text-anchor="middle"><text x="47" y="51">PBF</text><text x="228" y="51">收集、筛选与建图</text><text x="421" y="51">.npy 数组</text>
+<text x="57" y="110" fill="#a63a2a">在线查询</text><text x="57" y="154">起点与终点</text><text x="245" y="154">Router · 图与点索引匹配</text>
+<text x="124" y="241">字典 A* · 完整状态</text><text x="366" y="241">数组 A* · 节点键</text><text x="245" y="303">前驱重建与 GeoJSON</text></g>
+</svg>
+<figcaption>图 0.1　虚线上方由 extract 写盘。下方每个工作进程各自加载图，构造 PointIndex 和 Router，随后处理多次请求。</figcaption>
+</figure>
 ```
 
-[从街区图开始](01-intro.qmd)可以逐笔算出这四次查询。[实验脚本](resources/block.py)随书提供，使用仓库里的 Python 包，无需下载城市路网。
+[第一章](01-intro.qmd)定义街区和对照实验。[第二章](06-extract.qmd)与[第三章](02-data-model.qmd)追查点列怎样变成整数边长。[第四章](03-matching.qmd)计算接入段。[第五章](04-search.qmd)手算状态、代价与出堆顺序。[第六章](05-architecture.qmd)从前驱恢复折线。[第七章](08-api.qmd)核验 HTTP 返回值。[第八章](07-benchmark.qmd)用可重复的断言区分数据变化和实现差异。
 
-## 三份记录
+## 实现范围
 
-这次排查会反复用到三份记录。第一份是 OSM way 上的节点引用，决定一条街经过哪些点。第二份是抽取器写在 `way_dist_data` 中的整数，决定搜索器给每段路算多少钱。第三份是接口发回的折线，决定屏幕上的线弯向哪里。
+以下文件名均相对于 [py-osr 的 Python 源码目录](https://github.com/dontreadthisline/py-osr/tree/main/src/py_osr)。本书讨论 Python 3.14、pyosmium、NumPy 和 FastAPI 的实现。独立项目 [go-osr](https://github.com/dontreadthisline/go-osr) 有自己的存储和执行代码。本书的数组布局、锁、早停条件和实验结果只适用于 py-osr。
 
-读到[节点和距离](02-data-model.qmd)时，可以先把第二份盖住，试着用另外两份推算它。若算出了 1,112 米，留着这个数。它和程序报的 667 米、1,111 米各有来历。
-
-书中所说的实现指 [py-osr 的 Python 源码](https://github.com/dontreadthisline/py-osr/tree/1a091d8/src/py_osr)。关于最短路的论证都写明了假设。街区中的反例只描述这个版本的行为，不能外推到别的 OSM 路由器。
+所有示例数据由脚本合成，未使用真实订单。合成路网能检验分支和数值，不能据此估计城市道路的误差分布或服务吞吐量。

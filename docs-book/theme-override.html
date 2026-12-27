@@ -1,70 +1,33 @@
-<!-- theme-override.html — 落地页风格的主题适配层
-     覆盖 indigo-atlas 的 CSS 变量与字体，不动原主题：
-     纸感底色 / 墨绿主色 / 信号橙点缀 / 楷体标题（与 landing.html 同一视觉语言） -->
 <style>
 :root {
-  /* 色板：对齐落地页（侧栏不用彩色面板，纸色同底 + 描边分隔） */
-  --ia-bg: #faf9f6;
-  --ia-panel: #f5f4ef;
-  --ia-accent: #0e6b5c;
-  --ia-accent-deep: #0a5246;
-  --ia-border: rgba(14, 107, 92, .18);
-
-  /* 信号橙（事件语义，用于 callout 与点缀） */
-  --evt-signal: #c2410c;
-  --evt-signal-soft: rgba(194, 65, 12, .12);
-
-  /* 楷体标题 */
-  --evt-kai: "Kaiti SC", "STKaiti", KaiTi, "Xingkai SC", serif;
-
-  /* 字体栈（正文维持原主题，标题走楷体） */
-  --gen-font-serif: "Noto Serif SC", "Songti SC", "STSong", "Source Han Serif SC", serif;
+  --ia-bg: #faf6e9;
+  --ia-panel: #f2ead6;
+  --ia-accent: #2f654f;
+  --ia-accent-deep: #194a39;
+  --ia-border: #d9cfb2;
+  --gen-font-serif: "Noto Serif SC","Noto Serif CJK SC", "Songti SC", "STSong", "Source Han Serif SC", serif;
 }
-
-/* ---- 页面背景：落地页同款六边形网格（极淡，不干扰阅读） ---- */
-body, .quarto-body {
-  background-color: var(--ia-bg);
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cpath d='M0 44 C 50 38, 110 50, 160 42' fill='none' stroke='rgba(14,107,92,0.075)' stroke-width='1'/%3E%3Cpath d='M0 116 C 60 122, 100 108, 160 118' fill='none' stroke='rgba(14,107,92,0.075)' stroke-width='1'/%3E%3Cpath d='M44 0 C 38 50, 52 110, 44 160' fill='none' stroke='rgba(14,107,92,0.075)' stroke-width='1'/%3E%3Cpath d='M118 0 C 124 60, 112 100, 120 160' fill='none' stroke='rgba(14,107,92,0.075)' stroke-width='1'/%3E%3Cpath d='M0 150 C 60 138, 96 66, 160 14' fill='none' stroke='rgba(14,107,92,0.075)' stroke-width='1'/%3E%3Ccircle cx='44' cy='44' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3Ccircle cx='118' cy='44' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3Ccircle cx='44' cy='116' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3Ccircle cx='120' cy='116' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3Ccircle cx='130' cy='44' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3Ccircle cx='55' cy='116' r='2.6' fill='rgba(14,107,92,0.16)'/%3E%3C/svg%3E");
+body, .quarto-body, main.content, #quarto-sidebar {
+  background: var(--ia-bg);
 }
-/* 正文内容区与侧栏保持纸色实底（图只铺页面外围） */
-main.content, #quarto-sidebar {
-  background-color: var(--ia-bg);
-}
-
-/* ---- 标题楷体 ---- */
-h1, h1.title, h2, h2.title, .sidebar-title, #quarto-sidebar .sidebar-title {
-  font-family: var(--evt-kai) !important;
-  font-weight: 500;
-  letter-spacing: .5px;
-}
-main.content h1 { letter-spacing: 1.5px; }
-
-/* ---- 链接与强调跟随墨绿 ---- */
-main.content a, .quarto-title-breadcrumbs a {
-  color: var(--ia-accent);
-}
-main.content a:hover {
-  color: var(--ia-accent-deep);
-}
-
-/* ---- callout：本章问题框用信号橙 ---- */
-div.callout-important {
-  border-left-color: var(--evt-signal) !important;
-}
-div.callout-important > .callout-header {
-  color: var(--evt-signal) !important;
+main.content {font-family:var(--gen-font-serif); line-height:1.95}
+main.content :is(h1,h2,h3), #quarto-sidebar .sidebar-title {
+  font-family: var(--gen-font-serif) !important;
   font-weight: 600;
+  letter-spacing: .025em;
+  line-height: 1.5;
 }
-div.callout-important {
-  background-color: var(--evt-signal-soft) !important;
+main.content h2 {border-bottom:1px solid var(--ia-border);padding-bottom:.35em}
+main.content :is(td,th) {font-variant-numeric:tabular-nums}
+main.content pre {line-height:1.7}
+main.content pre:not(.sourceCode) {
+  background:var(--ia-panel); border-left:2px solid var(--ia-accent);
+  padding:.9rem 1rem; font-size:.88em; overflow:auto;
 }
-
-/* ---- 代码块：左缘线墨绿 ---- */
-pre.sourceCode, div.sourceCode {
-  border-left: 3px solid var(--ia-accent) !important;
-}
-code span.kw { color: var(--ia-accent-deep) !important; }
-
+main.content a, .quarto-title-breadcrumbs a {color:var(--ia-accent)}
+main.content a:hover {color:var(--ia-accent-deep)}
+div.sourceCode {border-left:2px solid var(--ia-accent)}
+code span.kw {color:var(--ia-accent-deep) !important}
 /* ---- 侧栏：纸色底 + 描边分隔（对齐落地页 nav，不用彩色面板） ---- */
 #quarto-sidebar .active,
 #quarto-sidebar .sidebar-link > .sidebar-text:focus,
@@ -83,49 +46,59 @@ code span.kw { color: var(--ia-accent-deep) !important; }
   #quarto-content > #quarto-sidebar-glass {
     max-width: 55rem !important;
   }
-}
 
-/* ---- 页脚一行点睛 ---- */
-.quarto-footer {
-  border-top: 1px solid var(--ia-border);
-}
-.quarto-footer .footer-content {
-  font-family: var(--evt-kai);
-  color: var(--dim, #5f7072);
-}
-/* 展开侧栏时给抽屉把手留出空隙，翻页链接与正文对齐。 */
-@media (min-width: 992px) {
+  /* 展开目录时，给伸入正文的 16px 把手留出间距。 */
   body:not(.gen-reading) #quarto-content > main.content,
   body:not(.gen-reading) #quarto-content > .page-navigation {
     box-sizing: border-box;
     padding-inline: 24px;
   }
 }
-main.content :not(pre) > code {
-  white-space: normal;
-  overflow-wrap: anywhere;
+
+/* ---- 页脚 ---- */
+.quarto-footer {
+  border-top: 1px solid var(--ia-border);
 }
-main.content table.table {
-  display: block;
-  max-width: 100%;
-  overflow-x: auto;
+.quarto-footer .footer-content {
+  font-family: var(--gen-font-serif);
+  color: var(--dim, #5f7072);
 }
 
+:root{--bs-body-bg:#faf6e9;--bs-body-color:#2f2a1d;--bs-border-color:#d9cfb2}
+body,main.content,#quarto-sidebar,#quarto-margin-sidebar,.quarto-secondary-nav,.nav-footer{
+  background-color:#faf6e9!important;color:#2f2a1d;font-family:var(--gen-font-serif)!important
+}
+#quarto-sidebar .sidebar-item-text,#TOC a,.page-navigation .nav-page-text{font-family:var(--gen-font-serif)}
+#osr-back-landing, main.content .chapter-number, main.content .header-section-number,
+#quarto-sidebar .active .chapter-number{color:#a63a2a!important}
+main.content :is(h1,h2,h3){color:#2f2a1d!important}
+main.content :is(p,td,th,li), main.content code:not(pre code){overflow-wrap:anywhere}
+main.content pre,main.content div.sourceCode{background:#f3eddd!important;max-width:100%}
+main.content :not(pre)>code{color:#704222;background:#f1ead8}
+main.content table{--bs-table-bg:transparent;--bs-table-color:#2f2a1d;line-height:1.65;font-size:.92em}
+main.content table :is(td,th){border-color:#d9cfb2}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:.35em 0}
+main.content .plate{margin:1.7rem auto;max-width:100%;border-block:1px solid #c9bd9c;padding:.75rem 0}
+.plate>svg{display:block;max-width:540px;width:100%;margin:auto;font:17px var(--gen-font-serif);fill:#2f2a1d}
+main.content .plate figcaption{color:#665b42;font-size:.87em;line-height:1.7;margin:.7rem .2rem 0;text-align:left}
+@media(max-width:640px){
+  main.content{min-width:0;font-size:16px;line-height:1.85}
+  main.content h1.title{font-size:1.68rem!important}
+  main.content h2{font-size:1.28rem!important}
+  main.content table{font-size:.83em}
+  main.content :is(td,th){padding:.45em .3em}
+  .katex-display{font-size:.88em}
+}
 
-main.content .asdemo-fig, .asstep-code { min-width: 0; }
-main.content .asdemo-fig { max-width: 100%; }
-main.content .asdemo-pre, main.content .asstep-code {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
+#quarto-sidebar .sidebar-title a{font-size:19px;letter-spacing:0;color:#2f2a1d}
+#quarto-sidebar .sidebar-item-text{font-size:14.5px;line-height:1.55;margin:.13rem 0}
+#quarto-sidebar .menu-text{display:block;text-wrap:pretty}
+#TOC .nav-link.active{color:#a63a2a!important;border-left-color:#a63a2a!important}
+main.content h1.title{text-wrap:balance}
+@media(max-width:640px){
+  main.content h1.title{font-size:1.49rem!important}
+  main.content pre:not(.sourceCode){font-size:.79em;padding:.75rem .45rem}
 }
-main.content .asstep-code span { display: block; }
-main.content .asstep-code span.hl { color: #402c1d; }
-main.content .asstep-ctrl button, main.content .asdemo-ctrl button {
-  min-height: 36px;
-  font-size: 13px;
-}
-main.content .katex-display { overflow-x: auto; padding-block: .3em; }
 </style>
 <link rel="stylesheet" href="resources/atlas.css">
 <script defer src="resources/atlas.js"></script>
