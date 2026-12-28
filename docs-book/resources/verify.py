@@ -83,6 +83,17 @@ def main():
         with TemporaryDirectory() as root:
             g = build(Path(root), speed, 1, variant == "paths", variant == "corner",
                       variant == "split")
+            north = g.way_osm_id.tolist().index(14)
+            points = len(g.polyline(north)[0])
+            positions = g.way_node_points(north).tolist()
+            lengths = g.way_dists(north).tolist()
+            assert points == 4
+            assert (positions, lengths) == {
+                "paths": ([0, 1, 2, 3], [222, 667, 222]),
+                "corner": ([0, 1, 3], [222, 703]),
+            }.get(variant, ([0, 3], [667]))
+            if speed == 30 and variant != "split":
+                print("north", variant, points, positions, lengths)
             for n in range(g.n_nodes):
                 ways, positions = g.node_ways(n)
                 for w, i in zip(ways, positions, strict=True):
@@ -91,6 +102,7 @@ def main():
             east = router.route(CarProfile(), S, T)
             west = router.route(CarProfile(), T, S)
             assert east and west
+            assert sum(lengths) + 2 * 117 == west.dist
             actual = east.duration, west.duration, west.dist
             print(variant, speed, actual)
             assert actual == expected
