@@ -1,8 +1,10 @@
-# 状态空间、代价函数与 A* 查询 {#sec-search}
+# 去程为什么绕开北街 {#sec-search}
 
-接入两条步道后，东行汽车能从南街或北街到 B。若还要从 B 开往 D，沿北街刚刚抵达的车需要掉头，沿南街驶来的车则无需掉头。因此到达 B 的最低成本不足以决定下一步的最低成本。本章计算这次东行查询，使用默认汽车模型和 3,600 的成本上限。
+在双步道图里，汽车从 A 到 B 有两种走法。南街限速每小时 20 千米，北街每小时 30 千米。先把两端各 8 秒搁在一边。南街 667 米，北街分成 222、667、222 米三段。哪条快？
 
-## 何时可以合并标签
+## 到了同一路口，能否只留一个记录 {#何时可以合并标签}
+
+假设接下来要从 B 向北走。刚从北街开过来的车得掉头，从南街开过来的车可以直接转弯。只用 B 记账，就把决定下一步代价的信息丢掉了。
 
 设两条路径到达同一点。若它们允许的后续动作完全相同，且每种后续动作的增量代价都相同，可以只保留累计代价较小的一条。证明很直接，给两条路径接上任意相同的后缀，代价之差不变。
 
@@ -20,7 +22,9 @@
 
 步行保留楼层是因为同一位置的楼梯、电梯和水平通道可能通往不同层。`FootProfile.neighbors` 先检查目标节点和道路，能使用电梯时枚举可达楼层，其他情况调用 `get_target_level`。轮椅模式在 `way_cost` 处拒绝台阶。缺省楼层与显式零层的区别见[第七章](08-api.qmd#level-requests)。
 
-## 成本与预计时长
+## 把每段米数换成秒 {#成本与预计时长}
+
+按每一段分别取整。南街耗时约 120 秒，北街依次为 27、80、27 秒，合计 134 秒。若把北街当作单独一段，$1111 × 3.6 / 30$ 取整是 133。差的一秒来自取整时机。
 
 设整数边长为 $D$ 米，档位速度为 $v$ 千米每小时，$R(x)$ 表示取最近整数，恰好居中时取偶数。普通汽车路段的时间为 $t=R(3.6D/v)$ 秒。令 $I_d$ 表示该路有目的地通行惩罚，$I_u$ 表示同槽反向掉头。对允许通行的普通汽车节点，一次内部转移的成本为
 
@@ -41,7 +45,9 @@ $$
 
 骑行和步行使用米每秒。以 $b$ 表示大路标志，$m$ 表示禁止机动车标志，二者均取 0 或 1。骑行用 $4.2-0.7b+0.5m$ 计成本。步行用 $v_f-0.2b+0.1m$，默认 $v_f=1.2$，轮椅为 0.8。有效速度为正时，对距离除以有效速度取整，内部道路时长仍按原速度计算。步行在仅允许骑行而不允许步行的可选道路上另加 90，标有独立人行道时另加 45。节点成本还可能单独增加。
 
-## 从起点标签到目标键
+## 在堆中跟踪两次到达 B {#从起点标签到目标键}
+
+在图中找到键 66 和 68。它们都指向 B，来路不同。读图时先用累计成本核账，再看加入估值后的弹出顺序。
 
 `_start_labels` 为 A 上的 11 号路产生两个方向标签，键 0 和 1 的初值均为 8。终点候选在 B，`resolve_all_nodes` 登记三个槽位的两个方向，共六个目标键 64 至 69。登记目标不保证存在对应的入边。
 
@@ -65,30 +71,43 @@ $$
 
 `_best_candidate` 对 B 的两份可达记录加上终点接入成本 8，得到 136 与 150。东行选 13 号路。西行不能逆穿南街，北街三段加接入共 $8+27+80+27+8=150$ 秒。
 
-## 松弛、早停与成立条件
+## 弹出目标后为什么还要继续 {#松弛早停与成立条件}
+
+键 66 出堆时，136 秒的方案已经可以拼好。这个时刻还不能据此断言其他目标状态都已处理，尤其是终点接入费用不同的情形。
 
 下面保留 `run_astar_dict` 中影响终止的步骤。堆还有递增序号，用于打破相同优先级。`cost` 存当前最好值，`pred` 只在严格改善时更新。
 
-```text
-while heap:
-    f, order, x, g = pop_min(heap)
-    if g > cost[key(x)]: continue
-    if key(x) in goals:
-        remaining -= 1
-        if remaining == 0: break
-        bound = min(bound, 2*g + short, g + long)
-    if g > bound: break
-    for edge in neighbors(x):
-        t = g + edge.cost
-        if t >= max_cost:
-            cutoff_hit = true
-            continue
-        if t < cost.get(key(edge.target), infinity):
-            save_cost_and_predecessor(edge, x, t)
-            push(edge.target, priority=t + h(edge.target))
-```
+::: {#alg-relax}
+### 取出标签与更新前驱
 
-令起终点直线距离为 $L$ 米，汽车上界函数 $U(d)=3.6d/15$。这里 `short` 为 $U(\min(L,1000))$，`long` 为 $U(10000)$。首次弹出 128 时，$L\approx889.56$，界约为 $\min(256+213.49,128+2400)=469.49$。六个目标中只有两个能到达，本次搜索最终耗尽堆。
+输入　已放入起点标签的堆 $Q$、目标键集合 $G$、成本上限 $M$ 和两项距离上界 $u,v$。\
+副作用　更新最低成本 $C$、前驱 $P$ 和截断标志。未到达的键按无穷大处理。
+
+$$
+\begin{array}{rll}
+1 & n\leftarrow |G|,\quad B\leftarrow\mathrm{INFEASIBLE} & \\
+2 & \mathbf{while}\;Q\ne\varnothing\;\mathbf{do} & \\
+3 & \quad (f,i,x,g)\leftarrow\mathrm{PopMin}(Q) & \textcolor{#8a8f98}{//\; \text{按优先级和序号}} \\
+4 & \quad k\leftarrow\mathrm{Key}(x) & \\
+5 & \quad \mathbf{if}\;g>C_k\;\mathbf{then\;continue} & \textcolor{#8a8f98}{//\; \text{跳过旧记录}} \\
+6 & \quad \mathbf{if}\;k\in G\;\mathbf{then} & \\
+7 & \quad \quad n\leftarrow n-1 & \\
+8 & \quad \quad \mathbf{if}\;n=0\;\mathbf{then\;break} & \\
+9 & \quad \quad B\leftarrow\min(B,2g+u,g+v) & \\
+10 & \quad \mathbf{if}\;g>B\;\mathbf{then\;break} & \\
+11 & \quad \mathbf{for}\;e=(x,y)\in\mathrm{Out}(x)\;\mathbf{do} & \\
+12 & \quad \quad t\leftarrow g+\mathrm{Cost}(e),\quad j\leftarrow\mathrm{Key}(y) & \\
+13 & \quad \quad \mathbf{if}\;t\ge M\;\mathbf{then} & \\
+14 & \quad \quad \quad \mathrm{cutoff}\leftarrow\mathrm{true} & \\
+15 & \quad \quad \quad \mathbf{continue} & \\
+16 & \quad \quad \mathbf{if}\;t<C_j\;\mathbf{then} & \\
+17 & \quad \quad \quad (C_j,P_j)\leftarrow(t,(x,e)) & \\
+18 & \quad \quad \quad \mathrm{Push}(Q,y,t,t+h(y)) & \textcolor{#8a8f98}{//\; \text{末项为优先级}}
+\end{array}
+$$
+:::
+
+令起终点直线距离为 $L$ 米，汽车上界函数 $U(d)=3.6d/15$。这里 $u$（`short`）为 $U(\min(L,1000))$，$v$（`long`）为 $U(10000)$。首次弹出 128 时，$L\approx889.56$，界约为 $\min(256+213.49,128+2400)=469.49$。六个目标中只有两个能到达，本次搜索最终耗尽堆。
 
 经典 A* 若边权非负、目标估值为零且每次转移都满足 $h(x)\le c(x,y)+h(y)$，则沿路径的优先级不下降。对一致启发式，首次有效弹出即可确定该状态的最小成本。局部投影、逐段取整和额外早停都需要单独检查。例如 1 米的高速边可能舍入成 0 秒，而两端估值仍有差异。堆按 $f$ 排序也不能保证 $g$ 单调。因而不能把经典结论直接推广到所有请求及所有候选组合。
 

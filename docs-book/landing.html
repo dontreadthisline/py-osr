@@ -38,7 +38,7 @@ footer{border-top:1px solid var(--line);justify-content:space-between;flex-wrap:
 <section class="hero">
 <small>STREET ROUTING　·　PYTHON　·　八讲</small>
 <h1>街道路由的计算方法</h1>
-<p class="sub">从 OpenStreetMap 道路数据到分段路径查询</p>
+<p class="sub">两条步道，怎样改变汽车的里程单</p>
 <svg viewBox="0 0 540 208" role="img" aria-label="街区西行路线沿 B、D、C、A 行驶。两条步道接入后北街按三段计长">
 <defs><pattern id="grid" width="24" height="24" patternUnits="userSpaceOnUse"><path d="M24 0H0V24" stroke="#d9cfb2" fill="none"/></pattern></defs>
 <rect x="6" y="6" width="528" height="192" fill="url(#grid)"/>
@@ -54,18 +54,18 @@ footer{border-top:1px solid var(--line);justify-content:space-between;flex-wrap:
 <text x="93" y="48">C</text><text x="447" y="48">D</text><text x="114" y="183">A</text><text x="426" y="183">B</text><text x="62" y="141">P</text><text x="478" y="141">Q</text>
 <text x="270" y="33" fill="#a63a2a">14 · 667 m</text><text x="65" y="106" fill="#a63a2a">222 m</text><text x="475" y="106" fill="#a63a2a">222 m</text><text x="270" y="184" fill="#35567f">13 · 667 m</text>
 </g></svg>
-<p class="lead">配送车沿北街原路返回。地图新增两条禁车步道后，返程里程从 901 米变为 1,345 米。沿着同一组坐标，逐项核对抽取器写下的距离、搜索器比较的成本和客户端画出的路线。</p>
+<p class="lead">配送车每天沿北街返回。地图新增两条禁车步道后，返程里程从 901 米变为 1,345 米。沿着同一组坐标，逐项核对抽取器写下的距离、搜索器比较的成本和客户端画出的路线。</p>
 <a class="open" href="book.html">从配送问题读起　→</a>
 </section>
 <section id="contents"><h2 id="syllabus">全书目录</h2>
-<a class="row" href="01-intro.html"><small>01</small><strong>双向配送的路网模型</strong><span>固定坐标与行驶方向，比较三份街区数据。</span></a>
-<a class="row" href="06-extract.html"><small>02</small><strong>从 OSM PBF 提取路由节点</strong><span>从引用次数判断哪些点参与搜索。</span></a>
-<a class="row" href="02-data-model.html"><small>03</small><strong>压缩行索引与距离计算</strong><span>对照三种下标，复算北街的分段里程。</span></a>
-<a class="row" href="03-matching.html"><small>04</small><strong>坐标吸附与端点接入</strong><span>检查南街中点漏匹配和两端的 117 米。</span></a>
-<a class="row" href="04-search.html"><small>05</small><strong>状态空间、代价函数与 A* 查询</strong><span>逐次出堆，区分同一路口的两种来路。</span></a>
-<a class="row" href="05-architecture.html"><small>06</small><strong>搜索存储与路径重建</strong><span>从前驱记录恢复反向点列，估算缓冲空间。</span></a>
-<a class="row" href="08-api.html"><small>07</small><strong>路由接口与 GeoJSON 验证</strong><span>核对三段坐标、严格上限和短距离直连。</span></a>
-<a class="row" href="07-benchmark.html"><small>08</small><strong>对照实验与误差诊断</strong><span>复现汽车禁行反例，区分路线时间与查询延迟。</span></a>
+<a class="row" href="01-intro.html"><small>01</small><strong>三份地图，同一趟返程</strong><span>固定坐标与行驶方向，比较三份街区数据。</span></a>
+<a class="row" href="06-extract.html"><small>02</small><strong>步道怎样改变北街的计长点</strong><span>从引用次数判断哪些点参与搜索。</span></a>
+<a class="row" href="02-data-model.html"><small>03</small><strong>在数组里找出那 444 米</strong><span>对照三种下标，复算北街的分段里程。</span></a>
+<a class="row" href="03-matching.html"><small>04</small><strong>离路五米，为什么接入要走 117 米</strong><span>检查南街中点漏匹配和两端的 117 米。</span></a>
+<a class="row" href="04-search.html"><small>05</small><strong>去程为什么绕开北街</strong><span>逐次出堆，区分同一路口的两种来路。</span></a>
+<a class="row" href="05-architecture.html"><small>06</small><strong>把搜索结果画回街道</strong><span>从前驱记录恢复反向点列，估算缓冲空间。</span></a>
+<a class="row" href="08-api.html"><small>07</small><strong>拿一份 GeoJSON 核对里程</strong><span>核对三段坐标、严格上限和短距离直连。</span></a>
+<a class="row" href="07-benchmark.html"><small>08</small><strong>给新地图做一次回归检查</strong><span>复现汽车禁行反例，区分路线时间与查询延迟。</span></a>
 </section>
 <aside><h2>实验材料</h2>
 <p>两份脚本共用仓库中的 Python 环境。生成脚本写出街区和路网，核验脚本检查数组、搜索标签、返回分段和 HTTP 状态码。</p>
